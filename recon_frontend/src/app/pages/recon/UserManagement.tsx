@@ -135,6 +135,14 @@ export default function UserManagement() {
       toast.error('Password must be at least 8 characters long');
       return;
     }
+    const hasUpper = /[A-Z]/.test(newPassword);
+    const hasLower = /[a-z]/.test(newPassword);
+    const hasDigit = /[0-9]/.test(newPassword);
+    const hasSpecial = /[!@#$%^&*()-_=+[\]{};:,.?/]/.test(newPassword);
+    if (!hasUpper || !hasLower || !hasDigit || !hasSpecial) {
+      toast.error('Password must contain uppercase, lowercase, number, and special character (e.g. Analyst@123)');
+      return;
+    }
 
     try {
       setCreating(true);
@@ -556,6 +564,9 @@ export default function UserManagement() {
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                <p className="text-[11px] text-gray-500 mt-1.5">
+                  Must be at least 8 characters with uppercase, lowercase, number, and special symbol (e.g. <span className="font-mono text-gray-700">Analyst@12345</span>).
+                </p>
               </div>
 
               {/* Role Selection */}

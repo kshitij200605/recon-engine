@@ -79,3 +79,15 @@ export function getScanById(scanId: string) {
   return apiRequest<ScanDetailsResponse>(`/scans/${encodeURIComponent(scanId)}`);
 }
 
+export function startScanNow(scanId: string) {
+  return apiRequest<{ scanId: string; status: string; message: string }>(`/scans/${encodeURIComponent(scanId)}/run`, {
+    method: 'POST',
+  });
+}
+
+export function cancelScan(scanId: string) {
+  return apiRequest<{ scanId: string; status: string; message: string }>(`/scans/${encodeURIComponent(scanId)}/cancel`, {
+    method: 'POST',
+  });
+}
+

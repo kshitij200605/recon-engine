@@ -1325,6 +1325,185 @@ def scans_retry(scan_id: str):
     return jsonify({"newScanId": str(new_scan.id), "status": "queued", "message": "Scan retried successfully"})
 
 
+@bp.post("/scans/<scan_id>/run")
+@bp.post("/scans/<scan_id>/start")
+def scans_run_now(scan_id: str):
+    auth = _require_api_auth()
+    if not isinstance(auth, tuple):
+        return auth
+    user, _payload = auth
+
+    try:
+        scan_int = int(scan_id)
+    except ValueError:
+        return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Scan not found")
+
+    scan = db.session.get(Scan, scan_int)
+    if scan is None:
+        return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Scan not found")
+
+    if scan.scan_mode == "active" and not (user.has_permission("scan:active") or user.has_role("privileged") or user.has_role("admin")):
+        return api_error(status=403, code="FORBIDDEN", message="Active scans are locked for Basic users.")
+    if scan.scan_mode == "full" and not (user.has_permission("scan:full") or user.has_role("privileged") or user.has_role("admin")):
+        return api_error(status=403, code="FORBIDDEN", message="Full scans are locked for Basic users.")
+
+    with _active_scan_lock:
+        already_active = scan_int in _active_scan_ids
+
+    if already_active:
+        return jsonify({"scanId": str(scan.id), "status": "running", "message": "Scan is already currently running"}), 200
+
+    scan.status = "queued"
+    results = dict(scan.results_json) if isinstance(scan.results_json, dict) else {}
+    meta = dict(results.get("meta")) if isinstance(results.get("meta"), dict) else {}
+    meta["current_phase"] = "initializing"
+    meta["started_at"] = utc_now_iso()
+    results["meta"] = meta
+    scan.results_json = results
+    db.session.commit()
+
+    _run_scan_in_background(scan_id=scan.id, app=current_app._get_current_object())
+    return jsonify({"scanId": str(scan.id), "status": "running", "message": "Scan initiated immediately"})
+
+
+@bp.get("/scans/<scan_id>/export")
+def scan_export_by_id(scan_id: str):
+    auth = _require_api_auth()
+    if not isinstance(auth, tuple):
+        return auth
+
+    try:
+        scan_int = int(scan_id)
+    except ValueError:
+        return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Scan not found")
+
+    scan = db.session.get(Scan, scan_int)
+    if scan is None:
+        return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Scan not found")
+
+    export_format = (request.args.get("format") or "json").strip().lower()
+    findings = Finding.query.filter(Finding.scan_id == scan.id).order_by(Finding.id.asc()).all()
+    results = scan.results_json if isinstance(scan.results_json, dict) else {}
+    meta = results.get("meta") if isinstance(results.get("meta"), dict) else {}
+
+    asset_type, _ = _asset_type_for_target(scan.target)
+    scan_type, scan_type_label = _scan_type_from_mode(scan.scan_mode)
+    scan_status_norm = _scan_status_normalize(scan.status)
+    risk_level_val = _risk_level(scan)
+    risk_score_val = float(scan.risk_score) if scan.risk_score is not None else 0.0
+
+    filename = f"recon-scan-{scan.id}-report.{export_format}"
+
+    if export_format == "json":
+        data = {
+            "scanId": str(scan.id),
+            "target": scan.target,
+            "scanType": scan_type_label,
+            "scanMode": scan.scan_mode,
+            "status": scan_status_norm,
+            "progress": int(meta.get("progress") or (100 if scan_status_norm == "completed" else 0)),
+            "riskLevel": risk_level_val,
+            "riskScore": risk_score_val,
+            "startedAt": to_iso_utc(scan.created_at),
+            "completedAt": to_iso_utc(scan.completed_at),
+            "findingsCount": len(findings),
+            "vulnerabilities": [
+                {
+                    "id": str(f.id),
+                    "title": f.title,
+                    "severity": (f.severity or "low").upper(),
+                    "category": f.category or "reconnaissance",
+                    "status": f.status or "open",
+                    "description": f.description or "",
+                    "asset": {
+                        "name": f.asset_name or scan.target,
+                        "type": f.asset_type or asset_type,
+                    },
+                    "discoveredAt": to_iso_utc(f.discovered_at or scan.created_at),
+                }
+                for f in findings
+            ],
+            "results": results,
+        }
+        response = jsonify(data)
+        response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+    if export_format == "csv":
+        out = StringIO()
+        fieldnames = [
+            "scan_id",
+            "target",
+            "scan_type",
+            "status",
+            "progress",
+            "risk_level",
+            "risk_score",
+            "vulnerability_id",
+            "severity",
+            "title",
+            "category",
+            "vuln_status",
+            "asset_name",
+            "asset_type",
+            "discovered_at",
+            "description",
+        ]
+        writer = csv.DictWriter(out, fieldnames=fieldnames)
+        writer.writeheader()
+
+        progress_val = int(meta.get("progress") or (100 if scan_status_norm == "completed" else 0))
+        if findings:
+            for f in findings:
+                writer.writerow(
+                    {
+                        "scan_id": str(scan.id),
+                        "target": scan.target,
+                        "scan_type": scan_type_label,
+                        "status": scan_status_norm,
+                        "progress": progress_val,
+                        "risk_level": risk_level_val,
+                        "risk_score": risk_score_val,
+                        "vulnerability_id": str(f.id),
+                        "severity": (f.severity or "low").upper(),
+                        "title": f.title or "",
+                        "category": f.category or "reconnaissance",
+                        "vuln_status": f.status or "open",
+                        "asset_name": f.asset_name or scan.target,
+                        "asset_type": f.asset_type or asset_type,
+                        "discovered_at": to_iso_utc(f.discovered_at or scan.created_at),
+                        "description": f.description or "",
+                    }
+                )
+        else:
+            writer.writerow(
+                {
+                    "scan_id": str(scan.id),
+                    "target": scan.target,
+                    "scan_type": scan_type_label,
+                    "status": scan_status_norm,
+                    "progress": progress_val,
+                    "risk_level": risk_level_val,
+                    "risk_score": risk_score_val,
+                    "vulnerability_id": "",
+                    "severity": "NONE",
+                    "title": "No findings",
+                    "category": "",
+                    "vuln_status": "",
+                    "asset_name": scan.target,
+                    "asset_type": asset_type,
+                    "discovered_at": to_iso_utc(scan.completed_at or scan.created_at),
+                    "description": "No vulnerabilities detected",
+                }
+            )
+
+        response = current_app.response_class(out.getvalue(), mimetype="text/csv")
+        response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+    return api_error(status=400, code="VALIDATION_ERROR", message="Unsupported export format. Use json or csv.")
+
+
 def _assets_latest_by_target() -> dict[str, Scan]:
     scans = Scan.query.order_by(desc(Scan.created_at)).limit(5000).all()
     latest: dict[str, Scan] = {}
@@ -2015,10 +2194,20 @@ def api_users_create():
     if role_obj is None:
         return api_error(status=500, code="SERVER_ERROR", message=f"Configured role '{target_role_name}' was not found in database. Ensure RBAC is seeded.")
 
+    try:
+        pw_hash = hash_password(password)
+    except ValueError as exc:
+        return api_error(
+            status=422,
+            code="VALIDATION_ERROR",
+            message=str(exc),
+            details=[{"field": "password", "message": str(exc)}],
+        )
+
     new_user = User(
         username=username,
         email=raw_email,
-        password_hash=hash_password(password),
+        password_hash=pw_hash,
         is_active=True,
     )
     new_user.roles = [role_obj]
