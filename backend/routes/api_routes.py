@@ -664,225 +664,242 @@ def _create_scan_row(*, user: User, target: str, mode: str, status: str, schedul
     return scan
 
 
+_active_scan_ids: set[int] = set()
+_active_scan_lock = threading.Lock()
+
+
 def _run_scan_in_background(*, scan_id: int, app: Any | None = None):
-    target_app = app or current_app._get_current_object()
+    try:
+        target_app = app or current_app._get_current_object()
+    except Exception:
+        from app import app as fallback_app
+        target_app = fallback_app
+
+    with _active_scan_lock:
+        if scan_id in _active_scan_ids:
+            return
+        _active_scan_ids.add(scan_id)
 
     def _job():
-        with app.app_context():
-            scan = db.session.get(Scan, scan_id)
-            if scan is None:
-                return
-            if scan.status in {"cancelled", "failed", "completed"}:
-                return
-
-            def _store_results_update(*, results_patch: dict[str, Any] | None = None, log: dict[str, Any] | None = None):
-                current = scan.results_json if isinstance(scan.results_json, dict) else {}
-                updated: dict[str, Any] = dict(current)
-
-                meta = updated.get("meta") if isinstance(updated.get("meta"), dict) else {}
-                modules = updated.get("modules") if isinstance(updated.get("modules"), dict) else {}
-                logs = updated.get("logs") if isinstance(updated.get("logs"), list) else []
-
-                meta = dict(meta)
-                modules = dict(modules)
-                logs = list(logs)
-
-                if results_patch:
-                    if isinstance(results_patch.get("meta"), dict):
-                        meta.update(results_patch["meta"])
-                    if isinstance(results_patch.get("modules"), dict):
-                        modules.update(results_patch["modules"])
-                    for key, value in results_patch.items():
-                        if key in {"meta", "modules", "logs"}:
-                            continue
-                        updated[key] = value
-
-                if log:
-                    logs.append(log)
-
-                updated["meta"] = meta
-                updated["modules"] = modules
-                updated["logs"] = logs[-500:]
-                scan.results_json = updated
-                db.session.commit()
-
-            scan.status = "running"
-            _store_results_update(
-                results_patch={"status": "running", "meta": {"progress": 0, "current_phase": "initializing", "started_at": utc_now_iso()}},
-                log={"timestamp": utc_now_iso(), "level": "info", "message": "Scan started"},
-            )
-
-            try:
-                def _event_cb(event: dict[str, Any]):
-                    try:
-                        module_name = str(event.get("module") or "").strip()
-                        event_type = str(event.get("type") or "").strip()
-                        stage = str(event.get("stage") or module_name or "").strip()
-                        progress = event.get("progress")
-                        try:
-                            progress_int = int(progress) if progress is not None else None
-                        except (TypeError, ValueError):
-                            progress_int = None
-
-                        patch: dict[str, Any] = {"meta": {}, "modules": {}}
-                        if progress_int is not None:
-                            patch["meta"]["progress"] = max(0, min(progress_int, 99))
-                        if stage:
-                            patch["meta"]["current_phase"] = stage
-
-                        log_entry = None
-                        if event_type == "module_started" and module_name:
-                            patch["modules"][module_name] = {"status": "running"}
-                            log_entry = {"timestamp": utc_now_iso(), "level": "info", "message": f"Starting stage: {stage}"}
-                        elif event_type == "module_completed" and module_name:
-                            patch["modules"][module_name] = {"status": "completed"}
-                            log_entry = {"timestamp": utc_now_iso(), "level": "info", "message": f"Completed stage: {stage}"}
-                        elif event_type == "module_failed" and module_name:
-                            error = str(event.get("error") or "Module failed")
-                            patch["modules"][module_name] = {"status": "failed", "error": error}
-                            log_entry = {"timestamp": utc_now_iso(), "level": "error", "message": f"Stage failed: {stage} | {error}"}
-                        elif event_type == "command_executed":
-                            tool = str(event.get("tool") or "").strip()
-                            cmd = event.get("cmd") or []
-                            rc = event.get("returncode")
-                            timed_out = bool(event.get("timed_out"))
-                            summary = str(event.get("summary") or "").strip()
-                            level = "info"
-                            if timed_out or (isinstance(rc, int) and rc != 0):
-                                level = "warning"
-                            message = f"[{stage}] {tool} rc={rc}"
-                            if timed_out:
-                                message += " (timeout)"
-                            if isinstance(cmd, list) and cmd:
-                                message += f" cmd={' '.join(str(x) for x in cmd)}"
-                            if summary:
-                                message += f" | {summary}"
-                            log_entry = {"timestamp": utc_now_iso(), "level": level, "message": message}
-
-                        _store_results_update(results_patch=patch, log=log_entry)
-                    except Exception:
-                        app.logger.exception("Failed to persist scan progress event")
-
-                if scan.scan_mode == "passive":
-                    results = run_passive_scan(
-                        scan.target,
-                        allow_private_targets=app.config.get("ALLOW_PRIVATE_TARGETS", False),
-                        event_cb=_event_cb,
-                    )
-                elif scan.scan_mode == "active":
-                    results = run_active_scan(
-                        scan.target,
-                        allow_private_targets=app.config.get("ALLOW_PRIVATE_TARGETS", False),
-                        event_cb=_event_cb,
-                    )
-                else:
-                    results = run_full_scan(
-                        scan.target,
-                        allow_private_targets=app.config.get("ALLOW_PRIVATE_TARGETS", False),
-                        event_cb=_event_cb,
-                    )
-
-                db.session.refresh(scan)
-                if scan.status == "cancelled":
-                    _store_results_update(
-                        results_patch={"status": "cancelled", "meta": {"progress": 100, "current_phase": "cancelled", "completed_at": utc_now_iso()}},
-                        log={"timestamp": utc_now_iso(), "level": "warning", "message": "Scan cancelled"},
-                    )
+        try:
+            with target_app.app_context():
+                scan = db.session.get(Scan, scan_id)
+                if scan is None:
+                    return
+                if scan.status in {"cancelled", "failed", "completed"}:
                     return
 
-                existing = scan.results_json if isinstance(scan.results_json, dict) else {}
-                existing_logs = existing.get("logs") if isinstance(existing.get("logs"), list) else []
+                def _store_results_update(*, results_patch: dict[str, Any] | None = None, log: dict[str, Any] | None = None):
+                    current = scan.results_json if isinstance(scan.results_json, dict) else {}
+                    updated: dict[str, Any] = dict(current)
 
-                final: dict[str, Any] = results if isinstance(results, dict) else {}
-                final = dict(final)
-                final_meta = final.get("meta") if isinstance(final.get("meta"), dict) else {}
-                final_meta = dict(final_meta)
-                final_meta.update({"progress": 100, "current_phase": "completed"})
-                final["meta"] = final_meta
-                final["logs"] = list(existing_logs)[-500:]
-                final["status"] = "completed"
+                    meta = updated.get("meta") if isinstance(updated.get("meta"), dict) else {}
+                    modules = updated.get("modules") if isinstance(updated.get("modules"), dict) else {}
+                    logs = updated.get("logs") if isinstance(updated.get("logs"), list) else []
 
-                risk_score, overall_risk, confidence_score = _calculate_risk_from_results(scan.scan_mode, final)
-                scan.target = (final.get("meta") or {}).get("target", scan.target)
-                scan.status = "completed"
-                # Persist findings into the database for /api/findings.
+                    meta = dict(meta)
+                    modules = dict(modules)
+                    logs = list(logs)
+
+                    if results_patch:
+                        if isinstance(results_patch.get("meta"), dict):
+                            meta.update(results_patch["meta"])
+                        if isinstance(results_patch.get("modules"), dict):
+                            modules.update(results_patch["modules"])
+                        for key, value in results_patch.items():
+                            if key in {"meta", "modules", "logs"}:
+                                continue
+                            updated[key] = value
+
+                    if log:
+                        logs.append(log)
+
+                    updated["meta"] = meta
+                    updated["modules"] = modules
+                    updated["logs"] = logs[-500:]
+                    scan.results_json = updated
+                    db.session.commit()
+
+                scan.status = "running"
+                _store_results_update(
+                    results_patch={"status": "running", "meta": {"progress": 0, "current_phase": "initializing", "started_at": utc_now_iso()}},
+                    log={"timestamp": utc_now_iso(), "level": "info", "message": "Scan started"},
+                )
+
                 try:
-                    Finding.query.filter(Finding.scan_id == scan.id).delete(synchronize_session=False)
-                    payloads = generate_findings(scan_id=scan.id, target=scan.target, results=final)
-                    created_at = datetime.now(timezone.utc)
+                    def _event_cb(event: dict[str, Any]):
+                        try:
+                            module_name = str(event.get("module") or "").strip()
+                            event_type = str(event.get("type") or "").strip()
+                            stage = str(event.get("stage") or module_name or "").strip()
+                            progress = event.get("progress")
+                            try:
+                                progress_int = int(progress) if progress is not None else None
+                            except (TypeError, ValueError):
+                                progress_int = None
 
-                    severity_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
-                    for payload in payloads:
-                        severity_db = (payload.get("severity") or "low").strip().lower()
-                        if severity_db not in {"critical", "high", "medium", "low", "info"}:
-                            severity_db = "low"
+                            patch: dict[str, Any] = {"meta": {}, "modules": {}}
+                            if progress_int is not None:
+                                patch["meta"]["progress"] = max(0, min(progress_int, 99))
+                            if stage:
+                                patch["meta"]["current_phase"] = stage
 
-                        severity_bucket = severity_db
-                        if severity_bucket == "info":
-                            severity_bucket = "low"
-                        if severity_bucket not in severity_counts:
-                            severity_bucket = "low"
-                        severity_counts[severity_bucket] += 1
+                            log_entry = None
+                            if event_type == "module_started" and module_name:
+                                patch["modules"][module_name] = {"status": "running"}
+                                log_entry = {"timestamp": utc_now_iso(), "level": "info", "message": f"Starting stage: {stage}"}
+                            elif event_type == "module_completed" and module_name:
+                                patch["modules"][module_name] = {"status": "completed"}
+                                log_entry = {"timestamp": utc_now_iso(), "level": "info", "message": f"Completed stage: {stage}"}
+                            elif event_type == "module_failed" and module_name:
+                                error = str(event.get("error") or "Module failed")
+                                patch["modules"][module_name] = {"status": "failed", "error": error}
+                                log_entry = {"timestamp": utc_now_iso(), "level": "error", "message": f"Stage failed: {stage} | {error}"}
+                            elif event_type == "command_executed":
+                                tool = str(event.get("tool") or "").strip()
+                                cmd = event.get("cmd") or []
+                                rc = event.get("returncode")
+                                timed_out = bool(event.get("timed_out"))
+                                summary = str(event.get("summary") or "").strip()
+                                level = "info"
+                                if timed_out or (isinstance(rc, int) and rc != 0):
+                                    level = "warning"
+                                message = f"[{stage}] {tool} rc={rc}"
+                                if timed_out:
+                                    message += " (timeout)"
+                                if isinstance(cmd, list) and cmd:
+                                    message += f" cmd={' '.join(str(x) for x in cmd)}"
+                                if summary:
+                                    message += f" | {summary}"
+                                log_entry = {"timestamp": utc_now_iso(), "level": level, "message": message}
 
-                        asset = payload.get("asset") if isinstance(payload.get("asset"), dict) else {}
-                        db.session.add(
-                            Finding(
-                                id=str(payload.get("id")),
-                                scan_id=scan.id,
-                                severity=severity_db,
-                                title=str(payload.get("title") or "")[:255],
-                                description=str(payload.get("description") or ""),
-                                category=str(payload.get("category") or "reconnaissance"),
-                                status=str(payload.get("status") or "open"),
-                                asset_name=str(asset.get("name") or scan.target),
-                                asset_type=str(asset.get("type") or "domain"),
-                                discovered_at=created_at,
-                            )
+                            _store_results_update(results_patch=patch, log=log_entry)
+                        except Exception:
+                            target_app.logger.exception("Failed to persist scan progress event")
+
+                    if scan.scan_mode == "passive":
+                        results = run_passive_scan(
+                            scan.target,
+                            allow_private_targets=target_app.config.get("ALLOW_PRIVATE_TARGETS", False),
+                            event_cb=_event_cb,
+                        )
+                    elif scan.scan_mode == "active":
+                        results = run_active_scan(
+                            scan.target,
+                            allow_private_targets=target_app.config.get("ALLOW_PRIVATE_TARGETS", False),
+                            event_cb=_event_cb,
+                        )
+                    else:
+                        results = run_full_scan(
+                            scan.target,
+                            allow_private_targets=target_app.config.get("ALLOW_PRIVATE_TARGETS", False),
+                            event_cb=_event_cb,
                         )
 
-                    final_meta = dict(final.get("meta") or {})
-                    final_meta["findings"] = {
-                        "total": sum(severity_counts.values()),
-                        "critical": severity_counts["critical"],
-                        "high": severity_counts["high"],
-                        "medium": severity_counts["medium"],
-                        "low": severity_counts["low"],
-                    }
-                    final["meta"] = final_meta
-                    scan.results_json = final
-                except Exception:
-                    app.logger.exception("Failed to persist scan findings")
-                    scan.results_json = final
+                    db.session.refresh(scan)
+                    if scan.status == "cancelled":
+                        _store_results_update(
+                            results_patch={"status": "cancelled", "meta": {"progress": 100, "current_phase": "cancelled", "completed_at": utc_now_iso()}},
+                            log={"timestamp": utc_now_iso(), "level": "warning", "message": "Scan cancelled"},
+                        )
+                        return
 
-                scan.risk_score = risk_score
-                scan.overall_risk = overall_risk
-                scan.confidence_score = confidence_score
-                scan.completed_at = datetime.now(timezone.utc)
-                db.session.commit()
-            except Exception as exc:
-                scan.status = "failed"
-                existing = scan.results_json if isinstance(scan.results_json, dict) else {}
-                existing_logs = existing.get("logs") if isinstance(existing.get("logs"), list) else []
-                meta = existing.get("meta") if isinstance(existing.get("meta"), dict) else {}
-                meta = dict(meta)
-                meta.update(
-                    {
-                        "completed_at": utc_now_iso(),
-                        "progress": 100,
-                        "current_phase": "failed",
-                    }
-                )
-                existing["meta"] = meta
-                existing["status"] = "failed"
-                existing["error"] = str(exc)
-                existing["logs"] = list(existing_logs)[-500:] + [
-                    {"timestamp": utc_now_iso(), "level": "error", "message": f"Scan failed: {str(exc)}"}
-                ]
-                scan.results_json = existing
-                scan.completed_at = datetime.now(timezone.utc)
-                db.session.commit()
-            finally:
-                db.session.remove()
+                    existing = scan.results_json if isinstance(scan.results_json, dict) else {}
+                    existing_logs = existing.get("logs") if isinstance(existing.get("logs"), list) else []
+
+                    final: dict[str, Any] = results if isinstance(results, dict) else {}
+                    final = dict(final)
+                    final_meta = final.get("meta") if isinstance(final.get("meta"), dict) else {}
+                    final_meta = dict(final_meta)
+                    final_meta.update({"progress": 100, "current_phase": "completed"})
+                    final["meta"] = final_meta
+                    final["logs"] = list(existing_logs)[-500:]
+                    final["status"] = "completed"
+
+                    risk_score, overall_risk, confidence_score = _calculate_risk_from_results(scan.scan_mode, final)
+                    scan.target = (final.get("meta") or {}).get("target", scan.target)
+                    scan.status = "completed"
+                    # Persist findings into the database for /api/findings.
+                    try:
+                        Finding.query.filter(Finding.scan_id == scan.id).delete(synchronize_session=False)
+                        payloads = generate_findings(scan_id=scan.id, target=scan.target, results=final)
+                        created_at = datetime.now(timezone.utc)
+
+                        severity_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+                        for payload in payloads:
+                            severity_db = (payload.get("severity") or "low").strip().lower()
+                            if severity_db not in {"critical", "high", "medium", "low", "info"}:
+                                severity_db = "low"
+
+                            severity_bucket = severity_db
+                            if severity_bucket == "info":
+                                severity_bucket = "low"
+                            if severity_bucket not in severity_counts:
+                                severity_bucket = "low"
+                            severity_counts[severity_bucket] += 1
+
+                            asset = payload.get("asset") if isinstance(payload.get("asset"), dict) else {}
+                            db.session.add(
+                                Finding(
+                                    id=str(payload.get("id")),
+                                    scan_id=scan.id,
+                                    severity=severity_db,
+                                    title=str(payload.get("title") or "")[:255],
+                                    description=str(payload.get("description") or ""),
+                                    category=str(payload.get("category") or "reconnaissance"),
+                                    status=str(payload.get("status") or "open"),
+                                    asset_name=str(asset.get("name") or scan.target),
+                                    asset_type=str(asset.get("type") or "domain"),
+                                    discovered_at=created_at,
+                                )
+                            )
+
+                        final_meta = dict(final.get("meta") or {})
+                        final_meta["findings"] = {
+                            "total": sum(severity_counts.values()),
+                            "critical": severity_counts["critical"],
+                            "high": severity_counts["high"],
+                            "medium": severity_counts["medium"],
+                            "low": severity_counts["low"],
+                        }
+                        final["meta"] = final_meta
+                        scan.results_json = final
+                    except Exception:
+                        target_app.logger.exception("Failed to persist scan findings")
+                        scan.results_json = final
+
+                    scan.risk_score = risk_score
+                    scan.overall_risk = overall_risk
+                    scan.confidence_score = confidence_score
+                    scan.completed_at = datetime.now(timezone.utc)
+                    db.session.commit()
+                except Exception as exc:
+                    scan.status = "failed"
+                    existing = scan.results_json if isinstance(scan.results_json, dict) else {}
+                    existing_logs = existing.get("logs") if isinstance(existing.get("logs"), list) else []
+                    meta = existing.get("meta") if isinstance(existing.get("meta"), dict) else {}
+                    meta = dict(meta)
+                    meta.update(
+                        {
+                            "completed_at": utc_now_iso(),
+                            "progress": 100,
+                            "current_phase": "failed",
+                        }
+                    )
+                    existing["meta"] = meta
+                    existing["status"] = "failed"
+                    existing["error"] = str(exc)
+                    existing["logs"] = list(existing_logs)[-500:] + [
+                        {"timestamp": utc_now_iso(), "level": "error", "message": f"Scan failed: {str(exc)}"}
+                    ]
+                    scan.results_json = existing
+                    scan.completed_at = datetime.now(timezone.utc)
+                    db.session.commit()
+                finally:
+                    db.session.remove()
+        finally:
+            with _active_scan_lock:
+                _active_scan_ids.discard(scan_id)
 
     _scan_executor(target_app).submit(_job)
 
@@ -1021,7 +1038,7 @@ def scans_create():
         )
 
     scan = _create_scan_row(user=user, target=target, mode=mode, status="queued")
-    _run_scan_in_background(scan_id=scan.id)
+    _run_scan_in_background(scan_id=scan.id, app=current_app._get_current_object())
 
     return (
         jsonify(
@@ -1304,7 +1321,7 @@ def scans_retry(scan_id: str):
         return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Scan not found")
 
     new_scan = _create_scan_row(user=user, target=scan.target, mode=scan.scan_mode, status="queued")
-    _run_scan_in_background(scan_id=new_scan.id)
+    _run_scan_in_background(scan_id=new_scan.id, app=current_app._get_current_object())
     return jsonify({"newScanId": str(new_scan.id), "status": "queued", "message": "Scan retried successfully"})
 
 
@@ -1584,12 +1601,14 @@ def assets_trigger_scan(asset_id: str):
     mode = scan_type_map.get(scan_type, "passive")
 
     scan = _create_scan_row(user=user, target=target, mode=mode, status="queued")
-    _run_scan_in_background(scan_id=scan.id)
+    _run_scan_in_background(scan_id=scan.id, app=current_app._get_current_object())
 
     return jsonify({"scanId": str(scan.id), "status": "queued", "estimatedDuration": 7200 if mode == "full" else 300, "queuePosition": 1, "message": "Scan queued successfully"})
 
 
 @bp.get("/assets/export")
+@bp.get("/scans/export")
+@bp.get("/findings/export")
 def assets_export():
     auth = _require_api_auth()
     if not isinstance(auth, tuple):
@@ -1598,30 +1617,98 @@ def assets_export():
     export_format = (request.args.get("format") or "csv").strip().lower()
     filter_value = (request.args.get("filter") or "all").strip().lower()
 
-    latest = _assets_latest_by_target()
+    scans = Scan.query.order_by(desc(Scan.created_at)).all()
     rows = []
-    for target, scan in latest.items():
-        asset_type, _label = _asset_type_for_target(target)
+    json_records = []
+
+    for scan in scans:
+        asset_type, _label = _asset_type_for_target(scan.target)
         if filter_value == "domains" and asset_type != "domain":
             continue
         if filter_value == "ips" and asset_type != "ip_address":
             continue
 
-        rows.append(
+        findings = Finding.query.filter(Finding.scan_id == scan.id).order_by(Finding.id.asc()).all()
+        findings_count = len(findings) if findings else _scan_findings_count(scan)
+        scan_status_norm = _scan_status_normalize(scan.status)
+        risk_level_val = _risk_level(scan)
+        risk_score_val = float(scan.risk_score) if scan.risk_score is not None else 0.0
+        last_scan_iso = to_iso_utc(scan.created_at)
+        completed_at_iso = to_iso_utc(scan.completed_at)
+
+        json_records.append(
             {
-                "asset": target,
+                "scanId": str(scan.id),
+                "asset": scan.target,
                 "type": asset_type,
-                "riskLevel": _risk_level(scan),
-                "findings": _scan_findings_count(scan),
-                "lastScan": to_iso_utc(scan.created_at),
-                "status": _scan_status_normalize(scan.status),
+                "scanMode": scan.scan_mode,
+                "status": scan_status_norm,
+                "riskLevel": risk_level_val,
+                "riskScore": risk_score_val,
+                "findingsCount": findings_count,
+                "lastScan": last_scan_iso,
+                "completedAt": completed_at_iso,
+                "vulnerabilities": [
+                    {
+                        "id": str(f.id),
+                        "title": f.title,
+                        "severity": (f.severity or "low").upper(),
+                        "category": f.category or "reconnaissance",
+                        "status": f.status or "open",
+                        "description": f.description or "",
+                        "discoveredAt": to_iso_utc(f.discovered_at or scan.created_at),
+                    }
+                    for f in findings
+                ],
             }
         )
 
-    filename = f"assets-export-{datetime.now(timezone.utc).date().isoformat()}.{export_format}"
+        if findings:
+            for f in findings:
+                rows.append(
+                    {
+                        "scan_id": str(scan.id),
+                        "asset": scan.target,
+                        "type": asset_type,
+                        "scan_mode": scan.scan_mode,
+                        "status": scan_status_norm,
+                        "riskLevel": risk_level_val,
+                        "risk_score": risk_score_val,
+                        "findings": findings_count,
+                        "vulnerability_title": f.title or "",
+                        "vulnerability_severity": (f.severity or "low").upper(),
+                        "vulnerability_category": f.category or "reconnaissance",
+                        "vulnerability_status": f.status or "open",
+                        "vulnerability_description": f.description or "",
+                        "discovered_at": to_iso_utc(f.discovered_at or scan.created_at),
+                        "lastScan": last_scan_iso,
+                    }
+                )
+        else:
+            rows.append(
+                {
+                    "scan_id": str(scan.id),
+                    "asset": scan.target,
+                    "type": asset_type,
+                    "scan_mode": scan.scan_mode,
+                    "status": scan_status_norm,
+                    "riskLevel": risk_level_val,
+                    "risk_score": risk_score_val,
+                    "findings": findings_count,
+                    "vulnerability_title": "None",
+                    "vulnerability_severity": "None",
+                    "vulnerability_category": "None",
+                    "vulnerability_status": "None",
+                    "vulnerability_description": "No vulnerabilities detected" if scan_status_norm == "completed" else f"Scan {scan_status_norm}",
+                    "discovered_at": last_scan_iso,
+                    "lastScan": last_scan_iso,
+                }
+            )
+
+    filename = f"recon-scans-export-{datetime.now(timezone.utc).date().isoformat()}.{export_format}"
 
     if export_format == "json":
-        response = jsonify(rows)
+        response = jsonify(json_records)
         response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
 
@@ -1629,7 +1716,24 @@ def assets_export():
         return api_error(status=400, code="VALIDATION_ERROR", message="Unsupported export format")
 
     out = StringIO()
-    writer = csv.DictWriter(out, fieldnames=["asset", "type", "riskLevel", "findings", "lastScan", "status"])
+    fieldnames = [
+        "scan_id",
+        "asset",
+        "type",
+        "scan_mode",
+        "status",
+        "riskLevel",
+        "risk_score",
+        "findings",
+        "vulnerability_title",
+        "vulnerability_severity",
+        "vulnerability_category",
+        "vulnerability_status",
+        "vulnerability_description",
+        "discovered_at",
+        "lastScan",
+    ]
+    writer = csv.DictWriter(out, fieldnames=fieldnames)
     writer.writeheader()
     for row in rows:
         writer.writerow(row)
@@ -2014,6 +2118,14 @@ def _check_and_run_due_scheduled_scans(app: Any) -> None:
                     scan.status = "queued"
                     db.session.commit()
                     _run_scan_in_background(scan_id=scan.id, app=app)
+
+            queued_scans = Scan.query.filter_by(status="queued").all()
+            for q_scan in queued_scans:
+                with _active_scan_lock:
+                    already_running = q_scan.id in _active_scan_ids
+                if not already_running:
+                    app.logger.info("Resuming unstarted queued scan id=%s for target=%s", q_scan.id, q_scan.target)
+                    _run_scan_in_background(scan_id=q_scan.id, app=app)
     except Exception:
         app.logger.exception("Error in _check_and_run_due_scheduled_scans")
 

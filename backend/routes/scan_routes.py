@@ -11,9 +11,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from config import Config
 from decorators import login_required, permission_required
 from extensions import db
-from models import Scan
+from models import Finding, Scan
 from services.audit_service import log_action
-from services.scan_service import run_active_scan, run_full_scan, run_passive_scan
+from services.scan_service import generate_findings, run_active_scan, run_full_scan, run_passive_scan
 from utils.api_response import to_iso_utc
 
 
@@ -158,6 +158,33 @@ def _run_scan(mode_override: str | None = None):
         scan.overall_risk = overall_risk
         scan.confidence_score = confidence_score
         scan.completed_at = datetime.now(timezone.utc)
+
+        try:
+            Finding.query.filter(Finding.scan_id == scan.id).delete(synchronize_session=False)
+            payloads = generate_findings(scan_id=scan.id, target=scan.target, results=results)
+            created_at = datetime.now(timezone.utc)
+            for payload in payloads:
+                severity_db = (payload.get("severity") or "low").strip().lower()
+                if severity_db not in {"critical", "high", "medium", "low", "info"}:
+                    severity_db = "low"
+                asset = payload.get("asset") if isinstance(payload.get("asset"), dict) else {}
+                db.session.add(
+                    Finding(
+                        id=str(payload.get("id")),
+                        scan_id=scan.id,
+                        severity=severity_db,
+                        title=str(payload.get("title") or "")[:255],
+                        description=str(payload.get("description") or ""),
+                        category=str(payload.get("category") or "reconnaissance"),
+                        status=str(payload.get("status") or "open"),
+                        asset_name=str(asset.get("name") or scan.target),
+                        asset_type=str(asset.get("type") or "domain"),
+                        discovered_at=created_at,
+                    )
+                )
+        except Exception:
+            current_app.logger.exception("Failed to persist scan findings in scan_routes")
+
         db.session.commit()
 
         log_action(
