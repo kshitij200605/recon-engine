@@ -4,40 +4,40 @@ Copy and paste this entire prompt into Figma Make to generate the complete SF Re
 
 ---
 
-ast month"
-   - ChangeType: increase
-   - Icon: Package (blue gradient circle)
+  ast month"
+    - ChangeType: increase
+      - Icon: Package(blue gradient circle)
 
-2. **Critical Findings**
-   - Value: "23"
-   - Change: "-8% from last week"
-   - ChangeType: decrease
-   - Icon: AlertTriangle (red gradient circle)
+2. ** Critical Findings **
+  - Value: "23"
+    - Change: "-8% from last week"
+      - ChangeType: decrease
+        - Icon: AlertTriangle(red gradient circle)
 
-3. **Risk Score**
-   - Value: "7.2/10"
-   - Change: "+0.3 from last scan"
-   - ChangeType: increase
-   - Icon: Shield (orange gradient circle)
+3. ** Risk Score **
+  - Value: "7.2/10"
+    - Change: "+0.3 from last scan"
+      - ChangeType: increase
+        - Icon: Shield(orange gradient circle)
 
-4. **Last Scan**
-   - Value: "2 hours ago"
-   - Change: "Next: In 4 hours"
-   - ChangeType: neutral (just show text, no arrow)
-   - Icon: Clock (green gradient circle)
+4. ** Last Scan **
+  - Value: "2 hours ago"
+    - Change: "Next: In 4 hours"
+      - ChangeType: neutral(just show text, no arrow)
+        - Icon: Clock(green gradient circle)
 
-**Section 2 - Two Column Charts**:
+          ** Section 2 - Two Column Charts **:
 
-**Left Chart - Risk Score Trend (60% width)**:
-- Card with white background, rounded-2xl
-- Title: "Risk Score Trend"
-- Subtitle: "Last 30 days"
-- Line chart using Recharts
-- Data points (30 days): Values ranging 6.8 to 7.5
-- Blue line color
-- Gradient fill under line
-- Grid lines
-- Tooltip on hover
+** Left Chart - Risk Score Trend(60 % width) **:
+- Card with white background, rounded - 2xl
+  - Title: "Risk Score Trend"
+    - Subtitle: "Last 30 days"
+      - Line chart using Recharts
+- Data points(30 days): Values ranging 6.8 to 7.5
+  - Blue line color
+    - Gradient fill under line
+      - Grid lines
+        - Tooltip on hover
 
 Mock data structure:
 ```javascript
@@ -52,31 +52,31 @@ Mock data structure:
 ]
 ```
 
-**Right Chart - Finding Types (40% width)**:
-- Card with white background, rounded-2xl
-- Title: "Finding Distribution"
-- Subtitle: "By severity"
-- Vertical bar chart or pie chart
-- Categories:
-  - Critical: 23 (red-500)
-  - High: 47 (orange-500)
-  - Medium: 89 (yellow-500)
-  - Low: 156 (green-500)
+  ** Right Chart - Finding Types(40 % width) **:
+- Card with white background, rounded - 2xl
+  - Title: "Finding Distribution"
+    - Subtitle: "By severity"
+      - Vertical bar chart or pie chart
+        - Categories:
+- Critical: 23(red - 500)
+  - High: 47(orange - 500)
+    - Medium: 89(yellow - 500)
+      - Low: 156(green - 500)
 
-**Section 3 - Recent Scans Table**:
-- Card with white background, rounded-2xl, p-6
-- Title: "Recent Scans"
-- Subtitle: "Last 10 scan activities"
+        ** Section 3 - Recent Scans Table **:
+- Card with white background, rounded - 2xl, p - 6
+  - Title: "Recent Scans"
+    - Subtitle: "Last 10 scan activities"
 
 Table columns:
-1. Scan Target (bold text)
-2. Type (badge: "Full Scan" blue, "Quick Scan" gray)
-3. Status (badge: "Completed" green, "In Progress" blue, "Failed" red)
-4. Findings (number with color)
-5. Date (gray text)
-6. Actions (View button - blue text with ChevronRight icon)
+1. Scan Target(bold text)
+2. Type(badge: "Full Scan" blue, "Quick Scan" gray)
+3. Status(badge: "Completed" green, "In Progress" blue, "Failed" red)
+4. Findings(number with color)
+5. Date(gray text)
+6. Actions(View button - blue text with ChevronRight icon)
 
-Mock data (5 rows):
+Mock data(5 rows):
 ```javascript
 [
   {
@@ -119,52 +119,52 @@ Mock data (5 rows):
 
 ---
 
-### PAGE 2: ASSET INVENTORY (/src/app/pages/recon/AssetInventory.tsx)
+### PAGE 2: ASSET INVENTORY(/src/app / pages / recon / AssetInventory.tsx)
 
-**Header**:
+  ** Header **:
 - Title: "Asset Inventory"
-- Subtitle: "Complete view of discovered assets"
-- Right side: Search bar (Search icon, placeholder "Search assets...")
-- Export button (Download icon)
+  - Subtitle: "Complete view of discovered assets"
+    - Right side: Search bar(Search icon, placeholder "Search assets...")
+      - Export button(Download icon)
 
-**Filters Section**:
+        ** Filters Section **:
 - Horizontal row of filter buttons
-- "All Assets" (active by default - blue background)
-- "Domains" (Package icon)
-- "IP Addresses" (Network icon)
-- "Cloud Resources" (Cloud icon)
-- "Web Apps" (Globe icon)
+  - "All Assets"(active by default - blue background)
+  - "Domains"(Package icon)
+  - "IP Addresses"(Network icon)
+  - "Cloud Resources"(Cloud icon)
+  - "Web Apps"(Globe icon)
 
 Each filter shows count in badge
 
-**Stats Row** (4 small cards):
-- Total Assets: 1,247
-- Active: 1,203
-- Inactive: 44
-- At Risk: 23
+  ** Stats Row ** (4 small cards):
+- Total Assets: 1, 247
+  - Active: 1, 203
+    - Inactive: 44
+      - At Risk: 23
 
-**Main Table**:
-White card with rounded-2xl, full width table
+        ** Main Table **:
+White card with rounded - 2xl, full width table
 
 Table columns:
-1. **Asset** (name/identifier - bold)
-2. **Type** (badge with icon):
-   - Domain (Globe icon, blue)
-   - IP Address (Network icon, purple)
-   - Cloud (Cloud icon, green)
-3. **Risk Level** (colored dot + text):
-   - Critical (red dot)
-   - High (orange dot)
-   - Medium (yellow dot)
-   - Low (green dot)
-4. **Findings** (number)
-5. **Last Scan** (relative time)
-6. **Status** (badge: Active/Inactive)
-7. **Actions** (two buttons):
-   - Scan (Play icon)
-   - Details (Eye icon)
+1. ** Asset ** (name / identifier - bold)
+2. ** Type ** (badge with icon):
+- Domain(Globe icon, blue)
+  - IP Address(Network icon, purple)
+    - Cloud(Cloud icon, green)
+3. ** Risk Level ** (colored dot + text):
+- Critical(red dot)
+  - High(orange dot)
+  - Medium(yellow dot)
+  - Low(green dot)
+4. ** Findings ** (number)
+5. ** Last Scan ** (relative time)
+6. ** Status ** (badge: Active / Inactive)
+7. ** Actions ** (two buttons):
+- Scan(Play icon)
+  - Details(Eye icon)
 
-Mock data (10 rows):
+Mock data(10 rows):
 ```javascript
 [
   {
@@ -250,90 +250,89 @@ Mock data (10 rows):
 ]
 ```
 
-**Table Styling**:
-- Striped rows (alternate gray background)
-- Hover effect on rows (light blue background)
-- Badges with rounded-full
-- Icon buttons with hover effects
+  ** Table Styling **:
+- Striped rows(alternate gray background)
+  - Hover effect on rows(light blue background)
+    - Badges with rounded - full
+    - Icon buttons with hover effects
 
 ---
 
-### PAGE 3: NEW SCAN (/src/app/pages/recon/NewScan.tsx)
+### PAGE 3: NEW SCAN(/src/app / pages / recon / NewScan.tsx)
 
-**Header**:
+  ** Header **:
 - Title: "Configure New Scan"
-- Subtitle: "Set up a new reconnaissance scan"
+  - Subtitle: "Set up a new reconnaissance scan"
 
-**Form Layout** (single column, centered, max-w-4xl):
+    ** Form Layout ** (single column, centered, max - w - 4xl):
 
-**Card 1 - Scan Configuration**:
+** Card 1 - Scan Configuration **:
 
-**Section: Target Configuration**
-- Label: "Scan Targets"
-- Textarea input (4 rows)
-- Placeholder: "Enter domains, IP addresses, or CIDR ranges (one per line)\nExample:\nacme-corp.com\n203.0.113.0/24\n*.acme-corp.com"
-- Help text: "Supports domains, subdomains, IP addresses, and CIDR notation"
+** Section: Target Configuration **
+  - Label: "Scan Targets"
+    - Textarea input(4 rows)
+      - Placeholder: "Enter domains, IP addresses, or CIDR ranges (one per line)\nExample:\nacme-corp.com\n203.0.113.0/24\n*.acme-corp.com"
+        - Help text: "Supports domains, subdomains, IP addresses, and CIDR notation"
 
-**Section: Scan Type**
-- Label: "Scan Type"
-- Radio button group (3 options in horizontal layout):
+          ** Section: Scan Type **
+            - Label: "Scan Type"
+              - Radio button group(3 options in horizontal layout):
 
-1. **Full Scan** (default selected)
-   - Icon: Target
-   - Description: "Comprehensive scan of all assets and vulnerabilities"
-   - Duration: "~2-4 hours"
-   - Blue border when selected
+1. ** Full Scan ** (default selected)
+- Icon: Target
+  - Description: "Comprehensive scan of all assets and vulnerabilities"
+    - Duration: "~2-10 Minutes"
+      - Blue border when selected
 
-2. **Quick Scan**
-   - Icon: Zap
-   - Description: "Fast scan focusing on critical vulnerabilities"
-   - Duration: "~15-30 minutes"
+2. ** Quick Scan **
+  - Icon: Zap
+    - Description: "Fast scan focusing on critical vulnerabilities"
+      - Duration: "~2-5 Minutes "
 
-3. **Custom Scan**
-   - Icon: Settings
-   - Description: "Configure specific scan parameters"
-   - Duration: "Variable"
+3. ** Custom Scan **
+  - Icon: Settings
+    - Description: "Configure specific scan parameters"
+      - Duration: "2-10 Minutes"
 
-**Section: Scan Options** (checkboxes):
+        ** Section: Scan Options ** (checkboxes):
 - ☑ Port Scanning
-- ☑ SSL/TLS Analysis
-- ☑ DNS Enumeration
-- ☑ Subdomain Discovery
-- ☑ Technology Detection
-- ☐ Vulnerability Assessment
-- ☐ Screenshot Capture
+  - ☑ SSL / TLS Analysis
+    - ☑ DNS Enumeration
+      - ☑ Subdomain Discovery
+        - ☑ Technology Detection
+          - ☐ Vulnerability Assessment
+            - ☐ Screenshot Capture
 
-**Card 2 - Schedule & Notifications**:
+              ** Card 2 - Schedule & Notifications **:
 
-**Section: Schedule**
-- Label: "Scan Schedule"
-- Radio buttons:
-  - ● Run immediately (selected)
+** Section: Schedule **
+  - Label: "Scan Schedule"
+    - Radio buttons:
+- ● Run immediately(selected)
   - ○ Schedule for later
   
 If "Schedule for later" selected, show:
 - Date picker
-- Time picker
+  - Time picker
 
-**Section: Notifications**
-- Label: "Alert Preferences"
-- Checkboxes:
-  - ☑ Email on completion
-  - ☑ Notify on critical findings
+    ** Section: Notifications **
+      - Label: "Alert Preferences"
+        - Checkboxes:
+- ☑ Notify on critical findings
   - ☐ Slack integration
-  - ☐ Webhook notification
+    - ☐ Webhook notification
 
-**Action Buttons** (bottom of form):
-- Cancel button (gray, outlined)
-- "Start Scan" button (blue gradient, white text, Play icon)
+      ** Action Buttons ** (bottom of form):
+- Cancel button(gray, outlined)
+  - "Start Scan" button(blue gradient, white text, Play icon)
 
 ---
 
 ## ROUTING CONFIGURATION
 
-**File**: /src/app/routes.tsx
+  ** File **: /src/app / routes.tsx
 
-```typescript
+    ```typescript
 import { createBrowserRouter } from 'react-router';
 import ReconLayout from './layouts/ReconLayout';
 import ReconDashboard from './pages/recon/ReconDashboard';
@@ -357,9 +356,9 @@ export const router = createBrowserRouter([
 
 ## APP ENTRY POINT
 
-**File**: /src/app/App.tsx
+  ** File **: /src/app / App.tsx
 
-```typescript
+    ```typescript
 import { RouterProvider } from 'react-router';
 import { router } from './routes';
 
@@ -374,8 +373,8 @@ export default App;
 
 ## STYLING REQUIREMENTS
 
-### Theme CSS (/src/styles/theme.css)
-```css
+### Theme CSS(/src/styles / theme.css)
+  ```css
 @import 'tailwindcss';
 
 /* Premium macOS aesthetic tokens */
@@ -397,8 +396,8 @@ export default App;
 }
 ```
 
-### Font CSS (/src/styles/fonts.css)
-```css
+### Font CSS(/src/styles / fonts.css)
+  ```css
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
 
 body {
@@ -411,54 +410,54 @@ body {
 ## INTERACTIVE BEHAVIORS
 
 ### Navigation
-- Active route highlighted with blue gradient background
-- Smooth transitions between pages
-- Hover effects on all interactive elements
+  - Active route highlighted with blue gradient background
+    - Smooth transitions between pages
+      - Hover effects on all interactive elements
 
 ### Tables
-- Row hover with light background change
-- Sortable columns (show sort arrow on hover)
-- Action buttons appear on row hover
+  - Row hover with light background change
+    - Sortable columns(show sort arrow on hover)
+      - Action buttons appear on row hover
 
 ### Forms
-- Focus states with blue border
-- Validation on submit
-- Disabled state for buttons during submission
+  - Focus states with blue border
+    - Validation on submit
+      - Disabled state for buttons during submission
 
 ### Cards
-- Subtle shadow on hover (increase shadow-md to shadow-lg)
-- Smooth scale transform on hover (scale-[1.01])
+  - Subtle shadow on hover(increase shadow - md to shadow - lg)
+    - Smooth scale transform on hover(scale - [1.01])
 
 ---
 
 ## RESPONSIVE BEHAVIOR
 
-- Sidebar: Fixed on desktop, collapsible on mobile
-- Tables: Horizontal scroll on mobile
-- Charts: Maintain aspect ratio, stack vertically on mobile
-- Grid layouts: Adjust columns based on screen size
+  - Sidebar: Fixed on desktop, collapsible on mobile
+    - Tables: Horizontal scroll on mobile
+      - Charts: Maintain aspect ratio, stack vertically on mobile
+        - Grid layouts: Adjust columns based on screen size
 
 ---
 
-## ICONS FROM LUCIDE-REACT
+## ICONS FROM LUCIDE - REACT
 
 Use these specific icons:
-- Search, Package, Activity, LayoutDashboard (navigation)
-- Shield, AlertTriangle, Clock, TrendingUp, TrendingDown (metrics)
-- Download, Eye, Play, Settings, Bell (actions)
-- Globe, Network, Cloud, Target, Zap (asset types)
-- ChevronRight, ChevronDown (arrows)
+- Search, Package, Activity, LayoutDashboard(navigation)
+  - Shield, AlertTriangle, Clock, TrendingUp, TrendingDown(metrics)
+  - Download, Eye, Play, Settings, Bell(actions)
+  - Globe, Network, Cloud, Target, Zap(asset types)
+  - ChevronRight, ChevronDown(arrows)
 
 ---
 
 ## MOCK DATA REQUIREMENTS
 
 Include realistic mock data for:
-- Asset inventory (10+ items)
-- Recent scans (5+ items)
-- Risk score trends (7 data points)
-- Finding distribution (4 severity levels)
-- Metric cards (4 with values)
+  - Asset inventory(10 + items)
+    - Recent scans(5 + items)
+      - Risk score trends(7 data points)
+        - Finding distribution(4 severity levels)
+          - Metric cards(4 with values)
 
 ---
 
@@ -466,19 +465,19 @@ Include realistic mock data for:
 
 Before completing, ensure:
 - ✅ All pages render correctly
-- ✅ Navigation works between all routes
-- ✅ Active states show properly
-- ✅ Charts render with data
-- ✅ Tables display with mock data
-- ✅ Forms have all fields
-- ✅ Glassmorphism effects applied
-- ✅ Rounded corners (20px+) everywhere
-- ✅ Inter font loaded and applied
-- ✅ Smooth transitions on interactions
-- ✅ Hover states work
-- ✅ Icons display correctly
-- ✅ Color scheme is consistent
-- ✅ Responsive layout works
+  - ✅ Navigation works between all routes
+    - ✅ Active states show properly
+      - ✅ Charts render with data
+      - ✅ Tables display with mock data
+        - ✅ Forms have all fields
+          - ✅ Glassmorphism effects applied
+            - ✅ Rounded corners(20px +) everywhere
+              - ✅ Inter font loaded and applied
+                - ✅ Smooth transitions on interactions
+                  - ✅ Hover states work
+                    - ✅ Icons display correctly
+                      - ✅ Color scheme is consistent
+                        - ✅ Responsive layout works
 
 ---
 
@@ -491,6 +490,6 @@ Generate a complete, working application with:
 4. Styling applied with Tailwind
 5. Mock data populated
 6. Interactive elements functional
-7. Production-ready code quality
+7. Production - ready code quality
 
-This should be a fully functional single-page application ready to connect to a backend API.
+This should be a fully functional single - page application ready to connect to a backend API.

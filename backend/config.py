@@ -1,4 +1,4 @@
-﻿"""Application configuration loaded from environment variables."""
+"""Application configuration loaded from environment variables."""
 
 from __future__ import annotations
 
@@ -47,6 +47,11 @@ def _to_list(value: str | None, default: list[str]) -> list[str]:
 def _build_db_uri() -> str:
     explicit_uri = os.getenv("DATABASE_URL")
     if explicit_uri:
+        if explicit_uri.startswith("sqlite:///") and not explicit_uri.startswith("sqlite:////"):
+            rel_part = explicit_uri[len("sqlite:///"):]
+            if not os.path.isabs(rel_part):
+                abs_path = (BASE_DIR / rel_part).resolve().as_posix()
+                return f"sqlite:///{abs_path}"
         return explicit_uri
 
     user = _first_env("DB_USER", "MYSQL_USER", default="root")

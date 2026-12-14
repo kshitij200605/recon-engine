@@ -27,15 +27,15 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       FLASK_DEBUG: ${FLASK_DEBUG:-0}
-      SECRET_KEY: ${SECRET_KEY:-change-this-in-production}
-      JWT_SECRET: ${JWT_SECRET:-change-this-in-production}
+      SECRET_KEY: ${SECRET_KEY:-570ceb59edc4fda89380c31b9fded3dc6f7146096d25aee3be63a8e81fd4b3a0}
+      JWT_SECRET: ${JWT_SECRET:-c2cde49fd4a35ee7da1ca221f474f975c7df4c9423db33f7f483eb3b23b33efa}
       DB_HOST: mysql
       DB_PORT: "3306"
       DB_USER: ${MYSQL_USER:-recon_user}
       DB_PASSWORD: ${MYSQL_PASSWORD:-recon_password}
       DB_NAME: ${MYSQL_DATABASE:-recon_db}
-      # Table creation is handled once in the container entrypoint.
-      ENABLE_DB_CREATE_ALL: ${ENABLE_DB_CREATE_ALL:-0}
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-recon_user}:${MYSQL_PASSWORD:-recon_password}@mysql:3306/${MYSQL_DATABASE:-recon_db}?charset=utf8mb4
+      ENABLE_DB_CREATE_ALL: ${ENABLE_DB_CREATE_ALL:-1}
       DB_AUTO_INIT: ${DB_AUTO_INIT:-1}
       WAIT_FOR_DB: ${WAIT_FOR_DB:-1}
       WAIT_FOR_DB_TIMEOUT_SECONDS: ${WAIT_FOR_DB_TIMEOUT_SECONDS:-60}
@@ -43,15 +43,19 @@ services:
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
       GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost,http://127.0.0.1}
-      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@12345678}
     depends_on:
       mysql:
         condition: service_healthy
+    ports:
+      - "127.0.0.1:5000:8000"
     expose:
       - "8000"
+    volumes:
+      - ./backend:/app/backend
 
   nginx:
     image: nginx:1.27-alpine

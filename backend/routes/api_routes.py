@@ -400,7 +400,7 @@ def auth_session():
 @bp.post("/auth/login")
 def auth_login():
     payload = request.get_json(silent=True) or {}
-    email = str(payload.get("email") or "").strip()
+    email = str(payload.get("email") or payload.get("username") or "").strip()
     password = str(payload.get("password") or "")
 
     if not email or not password:
@@ -1028,7 +1028,7 @@ def scans_create():
                     "status": "scheduled",
                     "estimatedStartTime": scheduled_iso,
                     "scheduledAt": scheduled_iso,
-                    "estimatedDuration": 7200 if mode == "full" else 1200 if mode == "active" else 300,
+                    "estimatedDuration": 900 if mode == "full" else 600 if mode == "active" else 300,
                     "queuePosition": 1,
                     "targetCount": len(normalized_targets),
                     "message": "Scan scheduled successfully",
@@ -1046,7 +1046,7 @@ def scans_create():
                 "scanId": str(scan.id),
                 "status": "queued",
                 "estimatedStartTime": utc_now_iso(),
-                "estimatedDuration": 7200 if mode == "full" else 1200 if mode == "active" else 300,
+                "estimatedDuration": 900 if mode == "full" else 600 if mode == "active" else 300,
                 "queuePosition": 1,
                 "targetCount": len(normalized_targets),
                 "message": "Scan created successfully",
@@ -1366,6 +1366,83 @@ def scans_run_now(scan_id: str):
     return jsonify({"scanId": str(scan.id), "status": "running", "message": "Scan initiated immediately"})
 
 
+def _renumber_scans() -> None:
+    """Renumber all remaining scans sequentially (1, 2, 3...) so deleting scan #7 shifts #8 to #7, and reset AUTO_INCREMENT."""
+    try:
+        is_mysql = db.engine.dialect.name == "mysql"
+        if is_mysql:
+            db.session.execute(text("SET FOREIGN_KEY_CHECKS = 0;"))
+
+        scans = Scan.query.order_by(Scan.id.asc()).all()
+        for new_id, s in enumerate(scans, start=1):
+            old_id = s.id
+            if old_id != new_id:
+                db.session.execute(
+                    text("UPDATE findings SET scan_id = :new_id WHERE scan_id = :old_id"),
+                    {"new_id": new_id, "old_id": old_id},
+                )
+                db.session.execute(
+                    text("UPDATE scans SET id = :new_id WHERE id = :old_id"),
+                    {"new_id": new_id, "old_id": old_id},
+                )
+
+        next_auto_inc = len(scans) + 1
+        if is_mysql:
+            db.session.execute(text(f"ALTER TABLE scans AUTO_INCREMENT = {next_auto_inc};"))
+            db.session.execute(text("SET FOREIGN_KEY_CHECKS = 1;"))
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        if db.engine.dialect.name == "mysql":
+            try:
+                db.session.execute(text("SET FOREIGN_KEY_CHECKS = 1;"))
+                db.session.commit()
+            except Exception:
+                pass
+        current_app.logger.exception("Failed to renumber scans: %s", exc)
+
+
+@bp.delete("/scans/<scan_id>")
+def scans_delete(scan_id: str):
+    auth = _require_api_auth()
+    if not isinstance(auth, tuple):
+        return auth
+    user, _token_payload = auth
+
+    try:
+        scan_int = int(scan_id)
+    except ValueError:
+        return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Scan not found")
+
+    scan = db.session.get(Scan, scan_int)
+    if scan is None:
+        return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Scan not found")
+
+    # Allow scan owner or administrator to delete
+    if scan.user_id is not None and scan.user_id != user.id and not (user.has_role("admin") or user.has_permission("scan:delete")):
+        return api_error(status=403, code="FORBIDDEN", message="You do not have permission to delete this scan")
+
+    with _active_scan_lock:
+        _active_scan_ids.discard(scan_int)
+
+    target_name = scan.target
+    try:
+        Finding.query.filter(Finding.scan_id == scan_int).delete(synchronize_session=False)
+        db.session.delete(scan)
+        db.session.commit()
+        _renumber_scans()
+    except Exception as exc:
+        db.session.rollback()
+        return api_error(status=500, code="DATABASE_ERROR", message=f"Failed to delete scan: {str(exc)}")
+
+    try:
+        log_action(action="scan:delete", resource=f"scan:{scan_int}", user_id=user.id, details={"target": target_name})
+    except Exception:
+        pass
+
+    return jsonify({"success": True, "scanId": str(scan_int), "message": f"Scan for '{target_name}' deleted successfully"})
+
+
 @bp.get("/scans/<scan_id>/export")
 def scan_export_by_id(scan_id: str):
     auth = _require_api_auth()
@@ -1522,8 +1599,21 @@ def _asset_type_for_target(target: str) -> tuple[str, str]:
 
 
 def _risk_level(scan: Scan) -> str:
+    """Derive a 4-level risk label (critical/high/medium/low) from the scan's stored fields.
+
+    The ``risk_score`` column is the raw attack-surface score produced by
+    scan_service (0–100+ scale).  The ``overall_risk`` column is already
+    bucketed into "High" / "Medium" / "Low" by scan_service using thresholds
+    on that same 0-100 scale (High >= 13, Medium >= 6, Low otherwise).
+
+    critical  → overall_risk == "high" AND risk_score >= 80
+    high      → overall_risk == "high"  (score 13-79)
+    medium    → overall_risk == "medium" (score 6-12)
+    low       → everything else
+    """
     overall = (scan.overall_risk or "").strip().lower()
-    if overall == "high" and (scan.risk_score is not None and float(scan.risk_score) >= 8.5):
+    score = float(scan.risk_score) if scan.risk_score is not None else 0.0
+    if overall == "high" and score >= 80:
         return "critical"
     if overall == "high":
         return "high"
@@ -1782,7 +1872,7 @@ def assets_trigger_scan(asset_id: str):
     scan = _create_scan_row(user=user, target=target, mode=mode, status="queued")
     _run_scan_in_background(scan_id=scan.id, app=current_app._get_current_object())
 
-    return jsonify({"scanId": str(scan.id), "status": "queued", "estimatedDuration": 7200 if mode == "full" else 300, "queuePosition": 1, "message": "Scan queued successfully"})
+    return jsonify({"scanId": str(scan.id), "status": "queued", "estimatedDuration": 900 if mode == "full" else 600 if mode == "active" else 300, "queuePosition": 1, "message": "Scan queued successfully"})
 
 
 @bp.get("/assets/export")

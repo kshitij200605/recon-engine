@@ -138,14 +138,14 @@ export default function NewScan() {
   const scanTypes = useMemo(
     () => [
       { id: 'passive' as const, name: 'Passive Scan', icon: Target, description: 'Passive recon scanners only', duration: '~1-5 minutes' },
-      { id: 'active' as const, name: 'Active Scan', icon: Zap, description: 'Interactive probing scanners', duration: '~5-20 minutes' },
-      { id: 'full' as const, name: 'Full Scan', icon: Settings, description: 'All supported scanners', duration: '~15-60 minutes' },
+      { id: 'active' as const, name: 'Active Scan', icon: Zap, description: 'Interactive probing scanners', duration: '~2-10 minutes' },
+      { id: 'full' as const, name: 'Full Scan', icon: Settings, description: 'All supported scanners', duration: '~2-15 minutes' },
     ],
     [],
   );
 
   const [notifications, setNotifications] = useState({
-    emailOnCompletion: true,
+    emailOnCompletion: false,
     notifyOnCriticalFindings: true,
     slackWebhook: '',
     customWebhook: '',
@@ -499,12 +499,8 @@ export default function NewScan() {
             ) : null}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-            <label className="flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 cursor-pointer">
-              <input type="checkbox" checked={notifications.emailOnCompletion} onChange={() => setNotifications((p) => ({ ...p, emailOnCompletion: !p.emailOnCompletion }))} className="w-5 h-5 text-blue-500 border-gray-300 rounded focus:ring-blue-500" />
-              <span className="text-gray-700">Email on completion</span>
-            </label>
-            <label className="flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 cursor-pointer">
+          <div className="mb-6">
+            <label className="flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 cursor-pointer w-fit">
               <input type="checkbox" checked={notifications.notifyOnCriticalFindings} onChange={() => setNotifications((p) => ({ ...p, notifyOnCriticalFindings: !p.notifyOnCriticalFindings }))} className="w-5 h-5 text-blue-500 border-gray-300 rounded focus:ring-blue-500" />
               <span className="text-gray-700">Notify on critical findings</span>
             </label>

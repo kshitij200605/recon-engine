@@ -34,14 +34,14 @@ export default function Login() {
 
         <form onSubmit={(e) => void onSubmit(e)} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Email or Username</label>
             <input
-              type="email"
+              type="text"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full px-4 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              placeholder="user@example.com"
-              autoComplete="email"
+              placeholder="admin@example.com or admin"
+              autoComplete="username"
               required
             />
           </div>

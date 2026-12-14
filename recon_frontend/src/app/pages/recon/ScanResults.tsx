@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router';
-import { AlertTriangle, Clock, Download, FileText, Globe, Play, RefreshCw, Shield } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router';
+import { AlertTriangle, Clock, Download, FileText, Globe, Play, RefreshCw, Shield, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Finding, getFindingsByScanId } from '../../../api/findings';
-import { getScanById, ScanDetailsResponse, startScanNow } from '../../../api/scans';
+import { getScanById, ScanDetailsResponse, startScanNow, deleteScan } from '../../../api/scans';
 import { handleApiError } from '../../../utils/errorHandler';
 import { formatDateTime } from '../../../utils/date';
 import { getAccessToken } from '../../../api/client';
@@ -138,9 +138,11 @@ function severityBadge(severity: string) {
 }
 
 export default function ScanResults() {
+  const navigate = useNavigate();
   const { id } = useParams();
   const scanId = String(id || '');
   const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [scan, setScan] = useState<ScanDetailsResponse | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
@@ -257,6 +259,22 @@ export default function ScanResults() {
     }
   };
 
+  const handleDeleteScan = async () => {
+    if (!scan) return;
+    const confirmMessage = `Are you sure you want to delete scan #${scan.id} for "${scan.target}"? This action cannot be undone.`;
+    if (!window.confirm(confirmMessage)) return;
+
+    setDeleting(true);
+    try {
+      await deleteScan(scan.id);
+      toast.success(`Scan #${scan.id} for "${scan.target}" deleted successfully`);
+      navigate('/overview');
+    } catch (err) {
+      handleApiError(err);
+      setDeleting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="p-8 flex items-center gap-3 text-gray-600">
@@ -285,12 +303,38 @@ export default function ScanResults() {
             <h1 className="text-3xl font-semibold text-gray-900">Scan Details</h1>
             {isActive && <RefreshCw className="w-5 h-5 animate-spin text-blue-500" title="Auto-refreshing…" />}
           </div>
-          <p className="text-gray-500">
-            Target: <strong className="text-gray-800">{scan.target}</strong> &bull; Type: {scan.scanType} &bull; Status:{' '}
+          <div className="flex items-center flex-wrap gap-2 text-gray-500">
+            <span>Target:</span>
+            <strong className="text-gray-800">{scan.target}</strong>
+            <button
+              type="button"
+              onClick={handleDeleteScan}
+              disabled={deleting}
+              title={`Delete scan for ${scan.target}`}
+              className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete</span>
+            </button>
+            <span>&bull;</span>
+            <span>Type: {scan.scanType}</span>
+            <span>&bull;</span>
+            <span>Status:</span>
             <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColor(scan.status)}`}>{scan.status}</span>
-          </p>
+          </div>
         </div>
         <div className="flex items-center gap-3">
+          <button
+            id="delete-scan-btn"
+            type="button"
+            onClick={handleDeleteScan}
+            disabled={deleting}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm font-semibold hover:bg-red-100 transition-all cursor-pointer disabled:opacity-60"
+            title={`Delete scan #${scan.id}`}
+          >
+            {deleting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+            {deleting ? 'Deleting…' : 'Delete Scan'}
+          </button>
           {canRunNow && (
             <button
               id="run-scan-now-btn"
@@ -422,9 +466,21 @@ export default function ScanResults() {
               <Shield className="w-4 h-4 text-blue-500" />
               Scan ID: <span className="font-mono text-xs">{scan.id}</span>
             </div>
-            <div className="flex items-center gap-2">
-              <Globe className="w-4 h-4 text-blue-500" />
-              Target: <span className="font-semibold text-gray-900">{scan.target}</span>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 text-blue-500" />
+                Target: <span className="font-semibold text-gray-900">{scan.target}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleDeleteScan}
+                disabled={deleting}
+                title={`Delete scan for ${scan.target}`}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete</span>
+              </button>
             </div>
             {isScheduled ? (
               <div className="flex items-center gap-2 text-purple-700">

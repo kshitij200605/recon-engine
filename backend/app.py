@@ -18,7 +18,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
 from extensions import db
-from models import User
+from models import User, Role
 from routes import register_blueprints
 from routes.api_routes import start_scheduled_scanner_watchdog
 from security import init_security_controls
@@ -118,13 +118,13 @@ def _register_error_handlers(app: Flask) -> None:
             return (
                 jsonify(
                     {
-                        "error": "Database unavailable. Check MySQL credentials in backend/.env",
-                        "hint": "Set DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME",
+                        "error": "Database unavailable. Check your database configuration in backend/.env",
+                        "hint": "Set DATABASE_URL=sqlite:///scanner_db.sqlite or configure DB_HOST, DB_USER, DB_PASSWORD",
                     }
                 ),
                 503,
             )
-        return jsonify({"error": "Database operation failed"}), 500
+        return jsonify({"error": "Database operation failed", "detail": str(error)}), 500
 
 
 def _register_frontend_routes(app: Flask) -> None:
@@ -183,7 +183,6 @@ def _register_cli_commands(app: Flask) -> None:
     def create_admin_command(username: str, email: str, password: str) -> None:
         """Create an admin user."""
         seed_rbac_data()
-        from models import Role
 
         try:
             username = validate_username(username.strip())
@@ -280,6 +279,27 @@ def create_app(config_override: dict | None = None) -> Flask:
     with app.app_context():
         if app.config.get("ENABLE_DB_CREATE_ALL"):
             db.create_all()
+            try:
+                seed_rbac_data()
+                admin_email = (os.getenv("ADMIN_EMAIL") or "admin@example.com").strip().lower()
+                admin_password = os.getenv("ADMIN_PASSWORD") or "Admin@12345678"
+                admin_username = (os.getenv("ADMIN_USERNAME") or "admin").strip()
+                existing = User.query.filter((User.username == admin_username) | (User.email == admin_email)).first()
+                if not existing:
+                    admin_role = Role.query.filter_by(name="admin").first()
+                    user = User(
+                        username=admin_username,
+                        email=admin_email,
+                        password_hash=hash_password(admin_password),
+                        is_active=True,
+                    )
+                    if admin_role:
+                        user.roles = [admin_role]
+                    db.session.add(user)
+                    db.session.commit()
+                    app.logger.info("Default admin created: %s (%s)", admin_username, admin_email)
+            except Exception as exc:
+                app.logger.warning("Auto-init warning: %s", exc)
 
     _register_hooks(app)
     init_security_controls(app)
@@ -305,4 +325,4 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+    app.run(host="127.0.0.1", port=5000)

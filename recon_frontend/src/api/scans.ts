@@ -91,3 +91,9 @@ export function cancelScan(scanId: string) {
   });
 }
 
+export function deleteScan(scanId: string) {
+  return apiRequest<{ success: boolean; scanId: string; message: string }>(`/scans/${encodeURIComponent(scanId)}`, {
+    method: 'DELETE',
+  });
+}
+

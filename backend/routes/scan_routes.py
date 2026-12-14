@@ -347,3 +347,28 @@ def get_scan(scan_id: int):
 @permission_required("scan:read")
 def get_scan_legacy(scan_id: int):
     return get_scan(scan_id)
+
+
+@bp.delete("/<int:scan_id>")
+@public_bp.delete("/scan/<int:scan_id>")
+@login_required
+def delete_scan_legacy(scan_id: int):
+    user = g.current_user
+    scan = Scan.query.get_or_404(scan_id)
+    if scan.user_id != user.id and not user.has_role("admin"):
+        return jsonify({"error": "Forbidden"}), 403
+
+    target_name = scan.target
+    Finding.query.filter(Finding.scan_id == scan_id).delete(synchronize_session=False)
+    db.session.delete(scan)
+    db.session.commit()
+    try:
+        from routes.api_routes import _renumber_scans
+        _renumber_scans()
+    except Exception:
+        pass
+    try:
+        log_action(action="scan:delete", resource=f"scan:{scan_id}", user_id=user.id, details={"target": target_name})
+    except Exception:
+        pass
+    return jsonify({"success": True, "scanId": scan_id, "message": f"Scan for '{target_name}' deleted successfully"})

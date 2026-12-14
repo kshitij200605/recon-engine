@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { AlertTriangle, ChevronRight, Clock, Package, Shield, TrendingDown, TrendingUp } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Clock, Package, Shield, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { toast } from 'sonner';
 
 import { getDashboardMetrics, getFindingsDistribution, getRecentScans, getRiskTrend } from '../../../api/dashboard';
+import { deleteScan } from '../../../api/scans';
 import { handleApiError } from '../../../utils/errorHandler';
 import { formatDateTime } from '../../../utils/date';
 
@@ -39,6 +41,28 @@ export default function ReconDashboard() {
   const [riskTrend, setRiskTrend] = useState<{ dateLabel: string; score: number }[]>([]);
   const [distribution, setDistribution] = useState<{ severity: string; count: number; color: string }[]>([]);
   const [recentScans, setRecentScans] = useState<any[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const handleDeleteScan = async (scanId: string, target: string) => {
+    if (!window.confirm(`Are you sure you want to delete the scan for "${target}"?`)) {
+      return;
+    }
+    setDeletingId(scanId);
+    try {
+      await deleteScan(scanId);
+      toast.success(`Scan for "${target}" deleted successfully`);
+      const [recent, m] = await Promise.all([
+        getRecentScans({ limit: 10, offset: 0 }),
+        getDashboardMetrics(),
+      ]);
+      setRecentScans(recent.scans || []);
+      setMetrics(m);
+    } catch (err) {
+      handleApiError(err);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -226,7 +250,22 @@ export default function ReconDashboard() {
               {recentScans.map((scan) => (
                 <tr key={scan.id} className="border-b border-gray-100 hover:bg-blue-50 transition-colors">
                   <td className="py-4 px-4">
-                    <span className="font-semibold text-gray-900">{scan.target}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-gray-900">{scan.target}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDeleteScan(String(scan.id), scan.target);
+                        }}
+                        disabled={deletingId === String(scan.id)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors cursor-pointer disabled:opacity-50"
+                        title={`Delete scan for ${scan.target}`}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
                   </td>
                   <td className="py-4 px-4">
                     <span className={`px-3 py-1 rounded-full text-xs font-medium ${getTypeColor(scan.type)}`}>{scan.typeLabel}</span>
@@ -241,10 +280,21 @@ export default function ReconDashboard() {
                     {scan.startedAt ? formatDateTime(scan.startedAt) : (scan.scheduledAt ? `Scheduled: ${formatDateTime(scan.scheduledAt)}` : 'Unknown')}
                   </td>
                   <td className="py-4 px-4">
-                    <button type="button" onClick={() => navigate(`/scan/${scan.id}`)} className="flex items-center gap-1 text-blue-600 hover:text-blue-700">
-                      <span className="text-sm">View</span>
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button type="button" onClick={() => navigate(`/scan/${scan.id}`)} className="flex items-center gap-1 text-blue-600 hover:text-blue-700">
+                        <span className="text-sm">View</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteScan(String(scan.id), scan.target)}
+                        disabled={deletingId === String(scan.id)}
+                        className="flex items-center gap-1 text-red-500 hover:text-red-700 text-sm cursor-pointer disabled:opacity-50"
+                        title={`Delete scan for ${scan.target}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
