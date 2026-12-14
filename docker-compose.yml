@@ -27,8 +27,8 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       FLASK_DEBUG: ${FLASK_DEBUG:-0}
-      SECRET_KEY: ${SECRET_KEY:-570ceb59edc4fda89380c31b9fded3dc6f7146096d25aee3be63a8e81fd4b3a0}
-      JWT_SECRET: ${JWT_SECRET:-c2cde49fd4a35ee7da1ca221f474f975c7df4c9423db33f7f483eb3b23b33efa}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       DB_HOST: mysql
       DB_PORT: "3306"
       DB_USER: ${MYSQL_USER:-recon_user}
@@ -46,7 +46,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@12345678}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set in .env}
     depends_on:
       mysql:
         condition: service_healthy

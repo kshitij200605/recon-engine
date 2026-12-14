@@ -51,7 +51,7 @@ with app.app_context():
     print("Database tables ensured and RBAC seeded.")
 
     admin_email = (os.getenv("ADMIN_EMAIL") or "admin@example.com").strip().lower()
-    admin_password = os.getenv("ADMIN_PASSWORD") or "Admin@12345678"
+    admin_password = (os.getenv("ADMIN_PASSWORD") or "").strip()
     admin_username = (os.getenv("ADMIN_USERNAME") or "admin").strip()
     if admin_email and admin_password:
         from models import Role, User

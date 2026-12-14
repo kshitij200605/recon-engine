@@ -282,22 +282,25 @@ def create_app(config_override: dict | None = None) -> Flask:
             try:
                 seed_rbac_data()
                 admin_email = (os.getenv("ADMIN_EMAIL") or "admin@example.com").strip().lower()
-                admin_password = os.getenv("ADMIN_PASSWORD") or "Admin@12345678"
+                admin_password = (os.getenv("ADMIN_PASSWORD") or "").strip()
                 admin_username = (os.getenv("ADMIN_USERNAME") or "admin").strip()
-                existing = User.query.filter((User.username == admin_username) | (User.email == admin_email)).first()
-                if not existing:
-                    admin_role = Role.query.filter_by(name="admin").first()
-                    user = User(
-                        username=admin_username,
-                        email=admin_email,
-                        password_hash=hash_password(admin_password),
-                        is_active=True,
-                    )
-                    if admin_role:
-                        user.roles = [admin_role]
-                    db.session.add(user)
-                    db.session.commit()
-                    app.logger.info("Default admin created: %s (%s)", admin_username, admin_email)
+                if not admin_password:
+                    app.logger.warning("ADMIN_PASSWORD is not set; skipping default admin user creation.")
+                else:
+                    existing = User.query.filter((User.username == admin_username) | (User.email == admin_email)).first()
+                    if not existing:
+                        admin_role = Role.query.filter_by(name="admin").first()
+                        user = User(
+                            username=admin_username,
+                            email=admin_email,
+                            password_hash=hash_password(admin_password),
+                            is_active=True,
+                        )
+                        if admin_role:
+                            user.roles = [admin_role]
+                        db.session.add(user)
+                        db.session.commit()
+                        app.logger.info("Default admin created: %s (%s)", admin_username, admin_email)
             except Exception as exc:
                 app.logger.warning("Auto-init warning: %s", exc)
 

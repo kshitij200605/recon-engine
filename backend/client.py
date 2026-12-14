@@ -376,7 +376,7 @@ def export_pdf_report(status_payload: dict, export_path: str) -> None:
         "selected_scan_types": list(modules.keys()),
         "executed_scan_types": [m for m, d in modules.items() if isinstance(d, dict) and d.get("status") == "completed"],
         "executive_summary": risk_data,
-        "nmap": modules.get("port_scan", {}).get("data", {}),
+        "port_scan": modules.get("port_scan", {}).get("data", {}),
         "ssl": modules.get("ssl_check", {}).get("data", {}),
         "osint": modules.get("whois", {}).get("data", {}),
         "subdomains": modules.get("subdomain_enum", {}).get("data", {}).get("subdomains", []),

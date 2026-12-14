@@ -23,7 +23,11 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 DOMAIN_RE = re.compile(r"^(?!-)(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,63}$")
-COMMON_ACTIVE_PORTS = [21, 22, 25, 53, 80, 110, 143, 443, 445, 3306, 3389, 8080, 8443]
+COMMON_ACTIVE_PORTS = [
+    21, 22, 23, 25, 53, 80, 110, 111, 135, 139, 143, 161, 389, 443, 445,
+    465, 587, 636, 993, 995, 1433, 1521, 2049, 3306, 3389, 5432, 5900,
+    6379, 8080, 8443, 9200, 27017,
+]
 COMMON_SUBDOMAINS = [
     "www",
     "mail",
@@ -60,17 +64,36 @@ SEVERITY_POINTS = {"high": 3, "medium": 2, "low": 1}
 SERVICE_MAP = {
     21: "ftp",
     22: "ssh",
+    23: "telnet",
     25: "smtp",
     53: "dns",
     80: "http",
     110: "pop3",
+    111: "rpcbind",
+    135: "msrpc",
+    139: "netbios-ssn",
     143: "imap",
+    161: "snmp",
+    389: "ldap",
     443: "https",
     445: "smb",
+    465: "smtps",
+    587: "submission",
+    636: "ldaps",
+    993: "imaps",
+    995: "pop3s",
+    1433: "mssql",
+    1521: "oracle",
+    2049: "nfs",
     3306: "mysql",
     3389: "rdp",
+    5432: "postgresql",
+    5900: "vnc",
+    6379: "redis",
     8080: "http-alt",
     8443: "https-alt",
+    9200: "elasticsearch",
+    27017: "mongodb",
 }
 
 PASSIVE_MODULES = ("subdomain_enum", "dns_enum", "whois", "report_generation")
@@ -348,11 +371,11 @@ def _http_probe(target: str) -> dict:
                 headers=request_headers,
             )
             snippet = b""
-            for chunk in response.iter_content(chunk_size=1024):
+            for chunk in response.iter_content(chunk_size=4096):
                 if not chunk:
                     continue
                 snippet += chunk
-                if len(snippet) >= 5120:
+                if len(snippet) >= 65536:
                     break
 
             response_headers = dict(response.headers)
@@ -362,7 +385,7 @@ def _http_probe(target: str) -> dict:
                 "headers": response_headers,
                 "redirects": [item.url for item in response.history] + [response.url],
                 "server_banner": response_headers.get("Server"),
-                "html_snippet": snippet.decode(response.encoding or "utf-8", errors="replace")[:5120],
+                "html_snippet": snippet.decode(response.encoding or "utf-8", errors="replace")[:65536],
             }
         except requests.RequestException as exc:
             last_error = str(exc)
@@ -371,6 +394,78 @@ def _http_probe(target: str) -> dict:
                 response.close()
 
     raise RuntimeError(last_error)
+
+
+_BANNER_VERSION_PATTERNS = (
+    ("openssh", re.compile(r"OpenSSH[_\s/-]?([0-9]+\.[0-9]+(?:\.[0-9]+)?p?[0-9]*)", re.I)),
+    ("apache", re.compile(r"Apache/([0-9]+\.[0-9]+(?:\.[0-9]+)?)", re.I)),
+    ("nginx", re.compile(r"nginx/([0-9]+\.[0-9]+(?:\.[0-9]+)?)", re.I)),
+    ("vsftpd", re.compile(r"vsFTPd\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?)", re.I)),
+    ("proftpd", re.compile(r"ProFTPD\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?)", re.I)),
+    ("postfix", re.compile(r"Postfix", re.I)),
+    ("exim", re.compile(r"Exim\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?)", re.I)),
+    ("dovecot", re.compile(r"Dovecot", re.I)),
+    ("mysql", re.compile(r"([5-9]\.[0-9]+\.[0-9]+)-?(?:MySQL|MariaDB)?", re.I)),
+    ("mariadb", re.compile(r"([0-9]+\.[0-9]+\.[0-9]+)-MariaDB", re.I)),
+    ("redis", re.compile(r"redis_version:([0-9]+\.[0-9]+(?:\.[0-9]+)?)", re.I)),
+)
+
+
+def _extract_product_version_from_banner(banner: str) -> tuple[str | None, str | None]:
+    if not banner:
+        return None, None
+    for product, pattern in _BANNER_VERSION_PATTERNS:
+        match = pattern.search(banner)
+        if match:
+            version = match.group(1) if match.lastindex else None
+            return product, version
+    return None, None
+
+
+def _grab_banner(target: str, port: int, timeout_seconds: float = 1.2) -> str:
+    """Perform a read-only TCP banner read (minimal HEAD probe on HTTP ports only)."""
+    try:
+        with socket.create_connection((target, port), timeout=timeout_seconds) as sock:
+            sock.settimeout(timeout_seconds)
+            if port in {80, 8080}:
+                sock.sendall(f"HEAD / HTTP/1.0\r\nHost: {target}\r\nConnection: close\r\n\r\n".encode("ascii", errors="ignore"))
+            data = sock.recv(512)
+            text = data.decode("utf-8", errors="ignore").strip()
+            if port in {80, 8080}:
+                for line in text.splitlines():
+                    if line.lower().startswith("server:"):
+                        return line.split(":", 1)[1].strip()[:200]
+                return text.splitlines()[0][:200] if text else ""
+            return " ".join(text.splitlines())[:200]
+    except OSError:
+        return ""
+
+
+def _enrich_open_ports(target: str, open_ports: list[int]) -> list[dict[str, Any]]:
+    services: list[dict[str, Any]] = []
+    if not open_ports:
+        return services
+    with ThreadPoolExecutor(max_workers=min(len(open_ports), 12)) as executor:
+        future_map = {executor.submit(_grab_banner, target, int(port)): int(port) for port in open_ports}
+        for future in as_completed(future_map):
+            port = future_map[future]
+            banner = ""
+            try:
+                banner = future.result()
+            except Exception:
+                banner = ""
+            product, version = _extract_product_version_from_banner(banner)
+            services.append(
+                {
+                    "port": port,
+                    "service": SERVICE_MAP.get(port, "unknown"),
+                    "banner": banner or None,
+                    "product": product,
+                    "version": version,
+                }
+            )
+    services.sort(key=lambda item: item["port"])
+    return services
 
 
 def _scan_ports(target: str, ports: list[int], timeout_seconds: float = 0.6) -> dict:
@@ -397,9 +492,11 @@ def _scan_ports(target: str, ports: list[int], timeout_seconds: float = 0.6) -> 
     closed_ports.sort()
 
     return {
+        "scanner": "socket",
         "tested_ports": list(ports),
         "open_ports": open_ports,
         "closed_ports": closed_ports,
+        "services": _enrich_open_ports(target, open_ports),
     }
 
 
@@ -737,13 +834,15 @@ def _module_port_scan(context: dict) -> dict:
                     except Exception:
                         continue
                 if open_ports:
-                    fallback = {
+                    sorted_open = sorted(open_ports)
+                    return {
+                        "scanner": "naabu",
                         "tested_ports": list(COMMON_ACTIVE_PORTS),
-                        "open_ports": sorted(open_ports),
+                        "open_ports": sorted_open,
                         "closed_ports": [p for p in COMMON_ACTIVE_PORTS if p not in open_ports],
+                        "services": _enrich_open_ports(target, sorted_open),
                         "raw": raw,
                     }
-                    return fallback
 
     port_data = _scan_ports(target, COMMON_ACTIVE_PORTS)
     port_data["raw"] = raw
@@ -865,6 +964,28 @@ def _contains_any(text: str, patterns: tuple[str, ...]) -> bool:
     return any(pattern in lowered for pattern in patterns)
 
 
+_HEADER_TECH_PATTERNS = (
+    ("Nginx", "web_server", "server", re.compile(r"\bnginx(?:/([0-9]+\.[0-9]+(?:\.[0-9]+)?))?", re.I)),
+    ("Apache", "web_server", "server", re.compile(r"\bApache(?:/([0-9]+\.[0-9]+(?:\.[0-9]+)?))?", re.I)),
+    ("Microsoft IIS", "web_server", "server", re.compile(r"\bMicrosoft-IIS(?:/([0-9]+\.[0-9]+))?", re.I)),
+    ("LiteSpeed", "web_server", "server", re.compile(r"\bLiteSpeed(?:/([0-9]+\.[0-9]+(?:\.[0-9]+)?))?", re.I)),
+    ("Caddy", "web_server", "server", re.compile(r"\bCaddy(?:/([0-9]+\.[0-9]+(?:\.[0-9]+)?))?", re.I)),
+    ("OpenSSL", "tls_library", "server", re.compile(r"\bOpenSSL/([0-9]+\.[0-9]+\.[0-9]+[a-z]?)", re.I)),
+    ("PHP", "language", "x-powered-by", re.compile(r"\bPHP/([0-9]+\.[0-9]+(?:\.[0-9]+)?)", re.I)),
+    ("Express", "framework", "x-powered-by", re.compile(r"\bExpress\b", re.I)),
+    ("ASP.NET", "framework", "x-powered-by", re.compile(r"\bASP\.NET(?:\s+([0-9]+\.[0-9]+))?", re.I)),
+    ("ASP.NET", "framework", "x-aspnet-version", re.compile(r"^([0-9]+\.[0-9]+(?:\.[0-9]+)?)", re.I)),
+    ("NextJS", "framework", "x-powered-by", re.compile(r"\bNext\.js(?:\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?))?", re.I)),
+    ("WordPress", "cms", "x-generator", re.compile(r"\bWordPress\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)?", re.I)),
+    ("Drupal", "cms", "x-generator", re.compile(r"\bDrupal\s*([0-9]+(?:\.[0-9]+)*)?", re.I)),
+)
+
+_META_GENERATOR_RE = re.compile(
+    r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']([^"\']+)["\']',
+    re.I,
+)
+
+
 def _module_technology_fingerprint(context: dict) -> dict:
     http_probe_entry = (context.get("module_results") or {}).get("http_probe") or {}
     probe_data = _module_data(context, "http_probe")
@@ -874,29 +995,106 @@ def _module_technology_fingerprint(context: dict) -> dict:
         probe_data = _http_probe(context["target"])
 
     headers = probe_data.get("headers") if isinstance(probe_data, dict) else {}
-    html = str(probe_data.get("html_snippet") if isinstance(probe_data, dict) else "").lower()
+    raw_html = str(probe_data.get("html_snippet") if isinstance(probe_data, dict) else "")
+    html = raw_html.lower()
     if not isinstance(headers, dict):
         headers = {}
     headers_lc = {str(key).lower(): str(value) for key, value in headers.items()}
     server_banner = str(probe_data.get("server_banner") or headers.get("Server") or "")
+    cookies_lc = headers_lc.get("set-cookie", "").lower()
 
+    technologies: list[dict[str, Any]] = []
+    seen_tech: set[tuple[str, str | None]] = set()
+
+    def add_tech(name: str, category: str, version: str | None = None, evidence: str = "") -> None:
+        key = (name.lower(), version)
+        if key in seen_tech:
+            return
+        seen_tech.add(key)
+        technologies.append(
+            {
+                "name": name,
+                "version": version,
+                "category": category,
+                "evidence": evidence,
+            }
+        )
+
+    # 1. Header-based detection with version extraction
+    for name, category, header_key, pattern in _HEADER_TECH_PATTERNS:
+        header_val = headers_lc.get(header_key, "")
+        if not header_val:
+            continue
+        match = pattern.search(header_val)
+        if match:
+            version = match.group(1) if match.lastindex and match.group(1) else None
+            add_tech(name, category, version=version, evidence=f"header:{header_key}")
+
+    # 2. Meta generator tag detection
+    for gen_match in _META_GENERATOR_RE.finditer(raw_html):
+        gen_value = gen_match.group(1).strip()
+        for tech_name, category, pattern in (
+            ("WordPress", "cms", re.compile(r"WordPress\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)?", re.I)),
+            ("Drupal", "cms", re.compile(r"Drupal\s*([0-9]+(?:\.[0-9]+)*)?", re.I)),
+            ("Joomla", "cms", re.compile(r"Joomla!?\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)?", re.I)),
+        ):
+            m = pattern.search(gen_value)
+            if m:
+                add_tech(tech_name, category, version=m.group(1) or None, evidence="meta:generator")
+
+    # 3. HTML / script / cookie signatures
     framework: set[str] = set()
     if _contains_any(html, ("wp-content", "wp-includes", "xmlrpc.php")) or "x-pingback" in headers_lc:
         framework.add("WordPress")
+        wp_ver = re.search(r"wp-includes/[^\"']+\?ver=([0-9]+\.[0-9]+(?:\.[0-9]+)?)", raw_html, re.I)
+        add_tech("WordPress", "cms", version=wp_ver.group(1) if wp_ver else None, evidence="html/header")
     if _contains_any(html, ("/sites/default/", "drupal-settings-json")) or "drupal" in headers_lc.get("x-generator", "").lower():
         framework.add("Drupal")
+        add_tech("Drupal", "cms", evidence="html/header")
     if _contains_any(html, ("joomla!", "com_content", "/media/system/js/")):
         framework.add("Joomla")
-    if _contains_any(html, ("data-reactroot", "__react", "react")):
+        add_tech("Joomla", "cms", evidence="html")
+    if re.search(r"data-reactroot|__react|_reactrootcontainer|react-dom", html):
         framework.add("React")
-    if _contains_any(html, ("ng-app", "ng-version", "angular")):
+        add_tech("React", "frontend", evidence="html")
+    if re.search(r"ng-app|ng-version=[\"']([0-9]+\.[0-9]+(?:\.[0-9]+)?)[\"']|@angular/", html):
         framework.add("Angular")
-    if _contains_any(html, ("__next_data__", "/_next/static", "nextjs")):
+        ang_ver = re.search(r"ng-version=[\"']([0-9]+\.[0-9]+(?:\.[0-9]+)?)[\"']", raw_html, re.I)
+        add_tech("Angular", "frontend", version=ang_ver.group(1) if ang_ver else None, evidence="html")
+    if re.search(r"__next_data__|/_next/static", html):
         framework.add("NextJS")
-    if "laravel_session" in headers_lc.get("set-cookie", "").lower() or "laravel" in headers_lc.get("x-powered-by", "").lower():
+        add_tech("NextJS", "framework", evidence="html")
+    if re.search(r"__nuxt__|/_nuxt/", html):
+        framework.add("NuxtJS")
+        add_tech("NuxtJS", "framework", evidence="html")
+    if re.search(r"data-v-[a-f0-9]+|__vue__|vue(?:\.runtime)?(?:\.min)?\.js", html):
+        framework.add("Vue.js")
+        add_tech("Vue.js", "frontend", evidence="html")
+    jq_ver = re.search(r"jquery[/-]([0-9]+\.[0-9]+(?:\.[0-9]+)?)(?:\.min)?\.js", raw_html, re.I)
+    if jq_ver or "jquery.min.js" in html:
+        add_tech("jQuery", "library", version=jq_ver.group(1) if jq_ver else None, evidence="script")
+    bs_ver = re.search(r"bootstrap[/-]([0-9]+\.[0-9]+(?:\.[0-9]+)?)(?:\.min)?\.(?:js|css)", raw_html, re.I)
+    if bs_ver or "bootstrap.min.css" in html:
+        add_tech("Bootstrap", "library", version=bs_ver.group(1) if bs_ver else None, evidence="asset")
+    if "laravel_session" in cookies_lc or "laravel" in headers_lc.get("x-powered-by", "").lower():
         framework.add("Laravel")
-    if "csrftoken" in headers_lc.get("set-cookie", "").lower() or "django" in headers_lc.get("x-powered-by", "").lower():
+        add_tech("Laravel", "framework", evidence="cookie/header")
+    if "csrftoken" in cookies_lc or "django" in headers_lc.get("x-powered-by", "").lower():
         framework.add("Django")
+        add_tech("Django", "framework", evidence="cookie/header")
+    if "phpsessid" in cookies_lc:
+        add_tech("PHP", "language", evidence="cookie:phpsessid")
+    if "asp.net_sessionid" in cookies_lc:
+        framework.add("ASP.NET")
+        add_tech("ASP.NET", "framework", evidence="cookie")
+    if "_session" in cookies_lc and "rack" in headers_lc.get("server", "").lower():
+        framework.add("Ruby on Rails")
+        add_tech("Ruby on Rails", "framework", evidence="cookie/header")
+
+    # Include any technologies discovered via headers/meta in framework summary list
+    for tech in technologies:
+        if tech["category"] in {"cms", "framework"}:
+            framework.add(tech["name"])
 
     reverse_proxy = None
     if "nginx" in server_banner.lower():
@@ -920,6 +1118,7 @@ def _module_technology_fingerprint(context: dict) -> dict:
 
     return {
         "framework": sorted(framework),
+        "technologies": technologies,
         "server": server_banner or None,
         "cdn": cdn,
         "reverse_proxy": reverse_proxy,
@@ -1015,30 +1214,122 @@ def _module_hosting_detection(context: dict) -> dict:
     }
 
 
+def _cvss_to_severity(cvss: float | None) -> str:
+    if cvss is None:
+        return "medium"
+    if cvss >= 9.0:
+        return "critical"
+    if cvss >= 7.0:
+        return "high"
+    if cvss >= 4.0:
+        return "medium"
+    return "low"
+
+
+def _lookup_cves_nvd(product: str, version: str, *, max_results: int = 5) -> list[dict[str, Any]]:
+    """Passively query the public NVD CVE 2.0 API for a detected product + version."""
+    if not product or not version:
+        return []
+    keyword = f"{product} {version}".strip()
+    try:
+        resp = requests.get(
+            "https://services.nvd.nist.gov/rest/json/cves/2.0",
+            params={"keywordSearch": keyword, "keywordExactMatch": "", "resultsPerPage": max_results},
+            headers={"User-Agent": "ReconEngine/1.0"},
+            timeout=(3, 5),
+        )
+        if resp.status_code != 200:
+            return []
+        payload = resp.json()
+    except Exception:
+        return []
+
+    matches: list[dict[str, Any]] = []
+    for entry in payload.get("vulnerabilities") or []:
+        cve = entry.get("cve") if isinstance(entry, dict) else None
+        if not isinstance(cve, dict):
+            continue
+        cve_id = str(cve.get("id") or "").strip()
+        if not cve_id:
+            continue
+        descriptions = cve.get("descriptions") or []
+        summary = ""
+        for d in descriptions:
+            if isinstance(d, dict) and d.get("lang") == "en":
+                summary = str(d.get("value") or "")[:280]
+                break
+        cvss_score: float | None = None
+        metrics = cve.get("metrics") or {}
+        for metric_key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
+            metric_list = metrics.get(metric_key)
+            if isinstance(metric_list, list) and metric_list:
+                cvss_data = metric_list[0].get("cvssData") if isinstance(metric_list[0], dict) else {}
+                if isinstance(cvss_data, dict) and cvss_data.get("baseScore") is not None:
+                    try:
+                        cvss_score = float(cvss_data["baseScore"])
+                        break
+                    except (TypeError, ValueError):
+                        pass
+        matches.append(
+            {
+                "cve_id": cve_id,
+                "affected_product": product,
+                "affected_version": version,
+                "cvss": cvss_score,
+                "severity": _cvss_to_severity(cvss_score),
+                "summary": summary,
+                "source": "nvd",
+            }
+        )
+    return matches
+
+
 def _module_vulnerability_surface(context: dict) -> dict:
     port_data = _module_data(context, "port_scan")
     header_data = _module_data(context, "headers_analysis")
     tech_data = _module_data(context, "technology_fingerprint")
 
     open_ports = port_data.get("open_ports") if isinstance(port_data, dict) else []
+    port_services = port_data.get("services") if isinstance(port_data, dict) else []
     missing_headers = header_data.get("missing_headers") if isinstance(header_data, dict) else []
     frameworks = tech_data.get("framework") if isinstance(tech_data, dict) else []
+    technologies = tech_data.get("technologies") if isinstance(tech_data, dict) else []
     if not isinstance(open_ports, list):
         open_ports = []
+    if not isinstance(port_services, list):
+        port_services = []
     if not isinstance(missing_headers, list):
         missing_headers = []
     if not isinstance(frameworks, list):
         frameworks = []
+    if not isinstance(technologies, list):
+        technologies = []
 
-    exposed_services = [{"port": int(port), "service": SERVICE_MAP.get(int(port), "unknown")} for port in open_ports]
+    service_by_port = {int(item["port"]): item for item in port_services if isinstance(item, dict) and "port" in item}
+    exposed_services = []
+    for port in open_ports:
+        p = int(port)
+        svc = service_by_port.get(p, {})
+        exposed_services.append(
+            {
+                "port": p,
+                "service": svc.get("service") or SERVICE_MAP.get(p, "unknown"),
+                "banner": svc.get("banner"),
+                "product": svc.get("product"),
+                "version": svc.get("version"),
+            }
+        )
+
     potential_risks: list[str] = []
     misconfigurations: list[str] = []
 
+    sensitive_ports = {21, 22, 23, 25, 139, 389, 445, 1433, 1521, 2049, 3306, 3389, 5432, 5900, 6379, 9200, 27017}
     for port in open_ports:
-        if int(port) in {21, 22, 25, 445, 3306, 3389}:
-            potential_risks.append(f"Sensitive service exposed on port {port}")
-        elif int(port) in {80, 8080}:
-            potential_risks.append(f"Unencrypted HTTP service exposed on port {port}")
+        p = int(port)
+        if p in sensitive_ports:
+            potential_risks.append(f"Sensitive service exposed on port {p} ({SERVICE_MAP.get(p, 'unknown')})")
+        elif p in {80, 8080}:
+            potential_risks.append(f"Unencrypted HTTP service exposed on port {p}")
 
     for header_name in missing_headers:
         potential_risks.append(f"Missing security header: {header_name}")
@@ -1047,10 +1338,40 @@ def _module_vulnerability_surface(context: dict) -> dict:
     if frameworks:
         potential_risks.append(f"Technology exposure: {', '.join(frameworks)}")
 
+    # Passive CVE correlation for detected product + version pairs
+    candidates: list[tuple[str, str]] = []
+    seen_candidates: set[tuple[str, str]] = set()
+    for tech in technologies:
+        if isinstance(tech, dict) and tech.get("name") and tech.get("version"):
+            pair = (str(tech["name"]).lower(), str(tech["version"]))
+            if pair not in seen_candidates:
+                seen_candidates.add(pair)
+                candidates.append((str(tech["name"]), str(tech["version"])))
+    for svc in exposed_services:
+        if svc.get("product") and svc.get("version"):
+            pair = (str(svc["product"]).lower(), str(svc["version"]))
+            if pair not in seen_candidates:
+                seen_candidates.add(pair)
+                candidates.append((str(svc["product"]), str(svc["version"])))
+
+    matched_cves: list[dict[str, Any]] = []
+    seen_cve_ids: set[str] = set()
+    lookup_status = "no_versioned_components" if not candidates else "completed"
+    for product, version in candidates[:5]:
+        for match in _lookup_cves_nvd(product, version, max_results=5):
+            cid = match["cve_id"]
+            if cid not in seen_cve_ids:
+                seen_cve_ids.add(cid)
+                matched_cves.append(match)
+                potential_risks.append(f"Potential CVE match: {cid} ({product} {version}, CVSS {match.get('cvss') or 'N/A'})")
+
     return {
         "potential_risks": potential_risks,
         "exposed_services": exposed_services,
         "misconfigurations": misconfigurations,
+        "matched_cves": matched_cves,
+        "cve_lookup_status": lookup_status,
+        "versioned_components": [{"product": p, "version": v} for p, v in candidates],
     }
 
 
@@ -1065,6 +1386,7 @@ def _module_risk_scoring(context: dict) -> dict:
     frameworks = tech_data.get("framework") if isinstance(tech_data, dict) else []
     misconfigurations = vuln_data.get("misconfigurations") if isinstance(vuln_data, dict) else []
     potential_risks = vuln_data.get("potential_risks") if isinstance(vuln_data, dict) else []
+    matched_cves = vuln_data.get("matched_cves") if isinstance(vuln_data, dict) else []
 
     if not isinstance(open_ports, list):
         open_ports = []
@@ -1076,18 +1398,32 @@ def _module_risk_scoring(context: dict) -> dict:
         misconfigurations = []
     if not isinstance(potential_risks, list):
         potential_risks = []
+    if not isinstance(matched_cves, list):
+        matched_cves = []
 
-    score = 0.0
-    score += sum(1.5 if int(port) not in {80, 443, 8080, 8443} else 0.5 for port in open_ports)
-    score += float(severity_summary.get("high", 0)) * 2.0
-    score += float(severity_summary.get("medium", 0)) * 1.0
-    score += float(severity_summary.get("low", 0)) * 0.5
-    score += min(6.0, len(frameworks) * 1.0)
-    score += min(6.0, len(misconfigurations) * 1.5)
-    score += min(3.0, len(potential_risks) * 0.5)
+    ports_score = sum(1.5 if int(port) not in {80, 443, 8080, 8443} else 0.5 for port in open_ports)
+    headers_score = (
+        float(severity_summary.get("high", 0)) * 2.0
+        + float(severity_summary.get("medium", 0)) * 1.0
+        + float(severity_summary.get("low", 0)) * 0.5
+    )
+    tech_score = min(6.0, len(frameworks) * 1.0)
+    misconfig_score = min(6.0, len(misconfigurations) * 1.5)
+    risk_signals_score = min(3.0, len(potential_risks) * 0.5)
+    cve_score = 0.0
+    for cve in matched_cves:
+        if isinstance(cve, dict):
+            cvss = cve.get("cvss")
+            if isinstance(cvss, (int, float)):
+                cve_score += float(cvss) * 1.5
+            else:
+                cve_score += 5.0
+    cve_score = min(50.0, round(cve_score, 2))
 
-    final_score = round(max(0.0, score), 2)
-    if final_score >= 13:
+    final_score = round(min(100.0, max(0.0, ports_score + headers_score + tech_score + misconfig_score + risk_signals_score + cve_score)), 2)
+    if final_score >= 80:
+        overall_risk = "High"
+    elif final_score >= 13:
         overall_risk = "High"
     elif final_score >= 6:
         overall_risk = "Medium"
@@ -1095,6 +1431,8 @@ def _module_risk_scoring(context: dict) -> dict:
         overall_risk = "Low"
 
     key_findings: list[str] = []
+    if matched_cves:
+        key_findings.append(f"Matched CVEs ({len(matched_cves)}): {', '.join(str(c.get('cve_id')) for c in matched_cves[:5])}")
     if open_ports:
         key_findings.append(f"Open ports: {', '.join(map(str, sorted(set(int(port) for port in open_ports))))}")
     if potential_risks:
@@ -1106,6 +1444,13 @@ def _module_risk_scoring(context: dict) -> dict:
         "attack_surface_score": final_score,
         "overall_risk": overall_risk,
         "key_findings": key_findings[:8],
+        "risk_breakdown": {
+            "open_ports": round(ports_score, 2),
+            "security_headers": round(headers_score, 2),
+            "technology_exposure": round(tech_score, 2),
+            "misconfigurations": round(misconfig_score, 2),
+            "cve_matches": cve_score,
+        },
     }
 
 
@@ -1491,6 +1836,39 @@ def generate_findings(*, scan_id: int, target: str, results: dict[str, Any]) -> 
                 title=f"{label} detected: {value}",
                 description=f"Detected {label.lower()}: {value}.",
                 category="reconnaissance",
+            )
+        technologies = tech_data.get("technologies") if isinstance(tech_data.get("technologies"), list) else []
+        for tech in technologies[:50]:
+            if not isinstance(tech, dict) or not tech.get("name"):
+                continue
+            ver = tech.get("version")
+            if not ver:
+                continue
+            add_finding(
+                severity="low",
+                title=f"Version detected: {tech['name']} {ver}",
+                description=f"Detected {tech['name']} version {ver} (category: {tech.get('category', 'unknown')}, source: {tech.get('evidence', 'unknown')}).",
+                category="reconnaissance",
+            )
+
+    # vulnerability_surface (passive CVE correlations)
+    vuln_data = _get_module_data(results, "vulnerability_surface")
+    if isinstance(vuln_data, dict):
+        matched_cves = vuln_data.get("matched_cves") if isinstance(vuln_data.get("matched_cves"), list) else []
+        for cve in matched_cves[:50]:
+            if not isinstance(cve, dict) or not cve.get("cve_id"):
+                continue
+            cid = str(cve["cve_id"])
+            cvss = cve.get("cvss")
+            prod = cve.get("affected_product") or "unknown"
+            ver = cve.get("affected_version") or "unknown"
+            sev = str(cve.get("severity") or "medium").lower()
+            summary = str(cve.get("summary") or "").strip()
+            add_finding(
+                severity=sev,
+                title=f"{cid} ({prod} {ver})",
+                description=f"Passive NVD CVE match (CVSS: {cvss if cvss is not None else 'N/A'}) for detected {prod} {ver}. {summary}".strip(),
+                category="vulnerability",
             )
 
     # hosting_detection

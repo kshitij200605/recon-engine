@@ -140,7 +140,7 @@ def generate_pdf_report(scan_data, filename):
 
     sections = [
         ("Executive Summary", data.get("executive_summary", {})),
-        ("Service Detection", data.get("nmap", {})),
+        ("Port Scan & Service Detection", data.get("port_scan") or data.get("nmap", {})),
         ("SSL Information", data.get("ssl", {})),
         ("OSINT Intelligence", data.get("osint", {})),
         ("Subdomains", data.get("subdomains", [])),
