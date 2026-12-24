@@ -568,7 +568,15 @@ export default function ScanResults() {
                     <td className="py-3 pr-4 align-top font-medium text-gray-900">{finding.title}</td>
                     <td className="py-3 pr-4 align-top">{finding.asset?.name || '—'}</td>
                     <td className="py-3 pr-4 align-top text-gray-700">{finding.description}</td>
-                    <td className="py-3 pr-4 align-top">{finding.status}</td>
+                    <td className="py-3 pr-4 align-top">
+                      {finding.status?.toLowerCase() === 'potential' ? (
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                          potential
+                        </span>
+                      ) : (
+                        finding.status
+                      )}
+                    </td>
                     <td className="py-3 pr-4 align-top whitespace-nowrap">
                       {finding.discoveredAt ? formatDateTime(finding.discoveredAt) : '—'}
                     </td>

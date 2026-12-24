@@ -1279,6 +1279,8 @@ def _lookup_cves_nvd(product: str, version: str, *, max_results: int = 5) -> lis
                 "severity": _cvss_to_severity(cvss_score),
                 "summary": summary,
                 "source": "nvd",
+                "status": "potential",
+                "confirmed": False,
             }
         )
     return matches
@@ -1432,7 +1434,7 @@ def _module_risk_scoring(context: dict) -> dict:
 
     key_findings: list[str] = []
     if matched_cves:
-        key_findings.append(f"Matched CVEs ({len(matched_cves)}): {', '.join(str(c.get('cve_id')) for c in matched_cves[:5])}")
+        key_findings.append(f"Potential CVE matches ({len(matched_cves)}): {', '.join(str(c.get('cve_id')) for c in matched_cves[:5])}")
     if open_ports:
         key_findings.append(f"Open ports: {', '.join(map(str, sorted(set(int(port) for port in open_ports))))}")
     if potential_risks:
@@ -1866,9 +1868,10 @@ def generate_findings(*, scan_id: int, target: str, results: dict[str, Any]) -> 
             summary = str(cve.get("summary") or "").strip()
             add_finding(
                 severity=sev,
-                title=f"{cid} ({prod} {ver})",
-                description=f"Passive NVD CVE match (CVSS: {cvss if cvss is not None else 'N/A'}) for detected {prod} {ver}. {summary}".strip(),
+                title=f"Potential: {cid} ({prod} {ver})",
+                description=f"Potential NVD CVE match (unconfirmed; CVSS: {cvss if cvss is not None else 'N/A'}) for detected {prod} {ver}. {summary}".strip(),
                 category="vulnerability",
+                status="potential",
             )
 
     # hosting_detection

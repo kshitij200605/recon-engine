@@ -2127,7 +2127,7 @@ def findings_update(finding_id: str):
 
     payload = request.get_json(silent=True) or {}
     status_value = str(payload.get("status") or "").strip().lower() or "open"
-    if status_value not in {"open", "investigating", "mitigated", "false_positive"}:
+    if status_value not in {"open", "potential", "investigating", "mitigated", "false_positive"}:
         status_value = "open"
 
     finding = db.session.get(Finding, finding_id)
