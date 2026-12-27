@@ -110,6 +110,13 @@ class Config:
     # Pentest job queue. No default: jobs are refused if it is missing.
     REDIS_URL = os.getenv("REDIS_URL", "")
     PENTEST_JOB_TIMEOUT_SECONDS = _to_int(os.getenv("PENTEST_JOB_TIMEOUT_SECONDS"), default=3600)
+    # Pentest tools. A tool without its settings is reported as failed, never as clean.
+    NUCLEI_TEMPLATES_DIR = os.getenv("NUCLEI_TEMPLATES_DIR", "/opt/nuclei-templates")
+    ZAP_API_URL = os.getenv("ZAP_API_URL", "")
+    ZAP_API_KEY = os.getenv("ZAP_API_KEY", "")
+    WAPITI_API_URL = os.getenv("WAPITI_API_URL", "")
+    WAPITI_API_TOKEN = os.getenv("WAPITI_API_TOKEN", "")
+    PENTEST_RATE_LIMIT = max(1, _to_int(os.getenv("PENTEST_RATE_LIMIT"), default=20))
     ALLOW_PRIVATE_TARGETS = _to_bool(os.getenv("ALLOW_PRIVATE_TARGETS"), default=False)
 
     LOGIN_RATE_LIMIT = _to_int(os.getenv("LOGIN_RATE_LIMIT"), default=10)
