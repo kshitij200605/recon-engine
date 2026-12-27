@@ -314,7 +314,8 @@ def create_app(config_override: dict | None = None) -> Flask:
     _register_error_handlers(app)
     _register_cli_commands(app)
     register_blueprints(app)
-    start_scheduled_scanner_watchdog(app)
+    if app.config.get("START_SCHEDULER", True):
+        start_scheduled_scanner_watchdog(app)
     _register_frontend_routes(app)
 
     @app.get("/healthz")

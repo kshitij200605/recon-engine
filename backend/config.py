@@ -106,6 +106,10 @@ class Config:
     MAX_CONTENT_LENGTH = _to_int(os.getenv("MAX_CONTENT_LENGTH"), default=1048576)
     # Number of reverse proxies in front of the app. 0 ignores X-Forwarded-* headers.
     TRUSTED_PROXY_COUNT = int(os.getenv("TRUSTED_PROXY_COUNT") or 0)
+    START_SCHEDULER = _to_bool(os.getenv("START_SCHEDULER"), default=True)
+    # Pentest job queue. No default: jobs are refused if it is missing.
+    REDIS_URL = os.getenv("REDIS_URL", "")
+    PENTEST_JOB_TIMEOUT_SECONDS = _to_int(os.getenv("PENTEST_JOB_TIMEOUT_SECONDS"), default=3600)
     ALLOW_PRIVATE_TARGETS = _to_bool(os.getenv("ALLOW_PRIVATE_TARGETS"), default=False)
 
     LOGIN_RATE_LIMIT = _to_int(os.getenv("LOGIN_RATE_LIMIT"), default=10)
