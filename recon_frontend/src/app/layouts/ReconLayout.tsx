@@ -1,5 +1,5 @@
 import { Link, Outlet, useLocation } from 'react-router';
-import { Activity, LayoutDashboard, LogOut, Package, Shield, Users } from 'lucide-react';
+import { Activity, LayoutDashboard, LogOut, Package, Shield, ShieldAlert, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
 import { useAuth } from '../context/AuthContext';
@@ -8,7 +8,7 @@ import { handleApiError } from '../../utils/errorHandler';
 
 export default function ReconLayout() {
   const location = useLocation();
-  const { logout, user } = useAuth();
+  const { logout, user, permissions } = useAuth();
   const [health, setHealth] = useState<SystemHealthResponse | null>(null);
 
   useEffect(() => {
@@ -45,6 +45,7 @@ export default function ReconLayout() {
     { path: '/', label: 'Dashboard', icon: LayoutDashboard },
     { path: '/inventory', label: 'Asset Inventory', icon: Package },
     { path: '/new-scan', label: 'New Scan', icon: Activity },
+    ...(permissions.includes('pentest:from_report') ? [{ path: '/pentest', label: 'Pentest', icon: ShieldAlert }] : []),
     ...(isAdmin ? [{ path: '/users', label: 'User Management', icon: Users }] : []),
   ];
 

@@ -8,6 +8,7 @@ import AssetInventory from './pages/recon/AssetInventory';
 import NewScan from './pages/recon/NewScan';
 import ScanResults from './pages/recon/ScanResults';
 import UserManagement from './pages/recon/UserManagement';
+import Pentest from './pages/recon/Pentest';
 
 export const router = createBrowserRouter([
   {
@@ -27,6 +28,7 @@ export const router = createBrowserRouter([
           { path: 'new-scan', Component: NewScan },
           { path: 'scan/:id', Component: ScanResults },
           { path: 'users', Component: UserManagement },
+          { path: 'pentest', Component: Pentest },
         ],
       },
     ],
