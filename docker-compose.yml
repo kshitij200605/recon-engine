@@ -19,17 +19,27 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    container_name: recon_redis
+    restart: always
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: .
       dockerfile: backend/Dockerfile
     restart: always
     environment:
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
-      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379/0
-      PENTEST_JOB_TIMEOUT_SECONDS: ${PENTEST_JOB_TIMEOUT_SECONDS:-3600}
       APP_ENV: ${APP_ENV:-development}
       TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
       FLASK_DEBUG: ${FLASK_DEBUG:-0}
@@ -41,6 +51,11 @@ services:
       DB_PASSWORD: ${MYSQL_PASSWORD:-recon_password}
       DB_NAME: ${MYSQL_DATABASE:-recon_db}
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-recon_user}:${MYSQL_PASSWORD:-recon_password}@mysql:3306/${MYSQL_DATABASE:-recon_db}?charset=utf8mb4
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379/0
+      PENTEST_JOB_TIMEOUT_SECONDS: ${PENTEST_JOB_TIMEOUT_SECONDS:-3600}
       ENABLE_DB_CREATE_ALL: ${ENABLE_DB_CREATE_ALL:-1}
       DB_AUTO_INIT: ${DB_AUTO_INIT:-1}
       WAIT_FOR_DB: ${WAIT_FOR_DB:-1}
@@ -64,20 +79,6 @@ services:
       - "8000"
     volumes:
       - ./backend:/app/backend
-
-  redis:
-    image: redis:7-alpine
-    restart: always
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}", "--appendonly", "yes"]
-    environment:
-      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
 
   worker:
     build:
