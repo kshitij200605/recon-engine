@@ -4,6 +4,8 @@ Flask-SQLAlchemy==3.1.1
 Flask-Migrate==4.1.0
 redis==8.2.1
 rq==3.1.0
+dnspython==2.9.2
+publicsuffixlist==1.1.2.20261224
 SQLAlchemy==2.0.44
 PyMySQL==1.1.2
 bcrypt==4.2.1

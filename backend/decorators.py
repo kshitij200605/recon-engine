@@ -69,3 +69,25 @@ def role_required(role_name: str):
         return wrapper
 
     return decorator
+
+
+def api_permission_required(permission_name: str):
+    """Permission check for bearer-token (/api) routes. Sets g.api_user."""
+
+    def decorator(func):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            # Imported here because api_routes imports modules that use this file.
+            from routes.api_routes import _require_api_auth
+            from utils.api_response import api_error
+
+            auth = _require_api_auth()
+            if not isinstance(auth, tuple):
+                return auth
+            if not auth[0].has_permission(permission_name):
+                return api_error(status=403, code="FORBIDDEN", message=f"Requires permission {permission_name}")
+            return func(*args, **kwargs)
+
+        return wrapper
+
+    return decorator

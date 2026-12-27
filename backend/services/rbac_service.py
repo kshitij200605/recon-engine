@@ -15,6 +15,8 @@ DEFAULT_PERMISSIONS = {
     "user:read": "Read user list",
     "user:delete": "Delete users",
     "audit:read": "Read audit logs",
+    "pentest:from_report": "Verify domains and pentest from a stored scan",
+    "pentest:full": "Run a full pentest on a verified domain",
 }
 
 DEFAULT_ROLES = {
@@ -24,15 +26,15 @@ DEFAULT_ROLES = {
     },
     "privileged": {
         "description": "Privileged user - Passive, active, and full scans",
-        "permissions": ["scan:passive", "scan:active", "scan:full", "scan:read"],
+        "permissions": ["scan:passive", "scan:active", "scan:full", "scan:read", "pentest:from_report"],
     },
     "authorized": {
         "description": "Privileged user (alias)",
-        "permissions": ["scan:passive", "scan:active", "scan:full", "scan:read"],
+        "permissions": ["scan:passive", "scan:active", "scan:full", "scan:read", "pentest:from_report"],
     },
     "admin": {
         "description": "Administrator - Full access with user management",
-        "permissions": ["scan:passive", "scan:active", "scan:full", "scan:read", "user:create", "user:read", "user:delete", "audit:read"],
+        "permissions": ["scan:passive", "scan:active", "scan:full", "scan:read", "user:create", "user:read", "user:delete", "audit:read", "pentest:from_report", "pentest:full"],
     },
 }
 
