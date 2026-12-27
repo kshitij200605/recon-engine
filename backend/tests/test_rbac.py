@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from flask import session
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -32,6 +33,10 @@ class TestRBACPermissions(unittest.TestCase):
                 "ENABLE_DB_CREATE_ALL": False,
             }
         )
+        # Real background scans would hit the network and race the database teardown.
+        background = patch("routes.api_routes._run_scan_in_background")
+        background.start()
+        self.addCleanup(background.stop)
         self.app_context = self.app.app_context()
         self.app_context.push()
         db.create_all()
