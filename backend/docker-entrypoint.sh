@@ -42,11 +42,13 @@ os.environ["ENABLE_DB_CREATE_ALL"] = "0"
 
 from app import create_app
 from extensions import db
+from flask_migrate import upgrade
 from services.rbac_service import seed_rbac_data
 
 app = create_app()
 with app.app_context():
     db.create_all()
+    upgrade()
     seed_rbac_data()
     print("Database tables ensured and RBAC seeded.")
 

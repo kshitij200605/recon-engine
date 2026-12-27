@@ -858,6 +858,9 @@ def _run_scan_in_background(*, scan_id: int, app: Any | None = None):
                                     description=str(payload.get("description") or ""),
                                     category=str(payload.get("category") or "reconnaissance"),
                                     status=str(payload.get("status") or "open"),
+                                    cve_id=payload.get("cve_id"),
+                                    cvss=payload.get("cvss"),
+                                    verification_status=payload.get("verification_status"),
                                     asset_name=str(asset.get("name") or scan.target),
                                     asset_type=str(asset.get("type") or "domain"),
                                     discovered_at=created_at,
@@ -1387,42 +1390,6 @@ def scans_run_now(scan_id: str):
     return jsonify({"scanId": str(scan.id), "status": "running", "message": "Scan initiated immediately"})
 
 
-def _renumber_scans() -> None:
-    """Renumber all remaining scans sequentially (1, 2, 3...) so deleting scan #7 shifts #8 to #7, and reset AUTO_INCREMENT."""
-    try:
-        is_mysql = db.engine.dialect.name == "mysql"
-        if is_mysql:
-            db.session.execute(text("SET FOREIGN_KEY_CHECKS = 0;"))
-
-        scans = Scan.query.order_by(Scan.id.asc()).all()
-        for new_id, s in enumerate(scans, start=1):
-            old_id = s.id
-            if old_id != new_id:
-                db.session.execute(
-                    text("UPDATE findings SET scan_id = :new_id WHERE scan_id = :old_id"),
-                    {"new_id": new_id, "old_id": old_id},
-                )
-                db.session.execute(
-                    text("UPDATE scans SET id = :new_id WHERE id = :old_id"),
-                    {"new_id": new_id, "old_id": old_id},
-                )
-
-        next_auto_inc = len(scans) + 1
-        if is_mysql:
-            db.session.execute(text(f"ALTER TABLE scans AUTO_INCREMENT = {next_auto_inc};"))
-            db.session.execute(text("SET FOREIGN_KEY_CHECKS = 1;"))
-        db.session.commit()
-    except Exception as exc:
-        db.session.rollback()
-        if db.engine.dialect.name == "mysql":
-            try:
-                db.session.execute(text("SET FOREIGN_KEY_CHECKS = 1;"))
-                db.session.commit()
-            except Exception:
-                pass
-        current_app.logger.exception("Failed to renumber scans: %s", exc)
-
-
 @bp.delete("/scans/<scan_id>")
 def scans_delete(scan_id: str):
     auth = _require_api_auth()
@@ -1451,7 +1418,6 @@ def scans_delete(scan_id: str):
         Finding.query.filter(Finding.scan_id == scan_int).delete(synchronize_session=False)
         db.session.delete(scan)
         db.session.commit()
-        _renumber_scans()
     except Exception as exc:
         db.session.rollback()
         return api_error(status=500, code="DATABASE_ERROR", message=f"Failed to delete scan: {str(exc)}")
@@ -2119,7 +2085,7 @@ def findings_list():
     except ValueError:
         return api_error(status=400, code="VALIDATION_ERROR", message="Invalid pagination parameters")
 
-    query = Finding.query
+    query = Finding.query.filter(Finding.job_id.is_(None))
 
     if scan_id_raw:
         try:
@@ -2155,7 +2121,7 @@ def findings_update(finding_id: str):
         status_value = "open"
 
     finding = db.session.get(Finding, finding_id)
-    if finding is None:
+    if finding is None or finding.job_id is not None:
         return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Finding not found")
 
     finding.status = status_value

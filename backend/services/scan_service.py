@@ -1676,6 +1676,9 @@ def generate_findings(*, scan_id: int, target: str, results: dict[str, Any]) -> 
         asset_type: str = "domain",
         category: str = "reconnaissance",
         status: str = "open",
+        cve_id: str | None = None,
+        cvss: float | None = None,
+        verification_status: str | None = None,
     ):
         asset_value = (asset_name or target).strip() if (asset_name or target) else target
         finding = {
@@ -1686,6 +1689,9 @@ def generate_findings(*, scan_id: int, target: str, results: dict[str, Any]) -> 
             "asset": {"name": asset_value, "type": asset_type},
             "category": category,
             "status": status,
+            "cve_id": cve_id,
+            "cvss": cvss,
+            "verification_status": verification_status,
         }
         findings.append(finding)
 
@@ -1872,6 +1878,9 @@ def generate_findings(*, scan_id: int, target: str, results: dict[str, Any]) -> 
                 description=f"Potential NVD CVE match (unconfirmed; CVSS: {cvss if cvss is not None else 'N/A'}) for detected {prod} {ver}. {summary}".strip(),
                 category="vulnerability",
                 status="potential",
+                cve_id=cid,
+                cvss=cvss if isinstance(cvss, (int, float)) else None,
+                verification_status="potential",
             )
 
     # hosting_detection

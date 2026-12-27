@@ -15,6 +15,7 @@ from flask_cors import CORS
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from werkzeug.middleware.proxy_fix import ProxyFix
+from flask_migrate import Migrate, upgrade as upgrade_database
 
 from config import Config
 from extensions import db
@@ -263,6 +264,7 @@ def create_app(config_override: dict | None = None) -> Flask:
     )
 
     db.init_app(app)
+    Migrate(app, db, directory=str(Path(__file__).resolve().parent / "migrations"))
 
     if app.config.get("WAIT_FOR_DB"):
         deadline = time.time() + int(app.config.get("WAIT_FOR_DB_TIMEOUT_SECONDS", 60))
@@ -281,6 +283,7 @@ def create_app(config_override: dict | None = None) -> Flask:
     with app.app_context():
         if app.config.get("ENABLE_DB_CREATE_ALL"):
             db.create_all()
+            upgrade_database()
             try:
                 seed_rbac_data()
                 admin_email = (os.getenv("ADMIN_EMAIL") or "admin@example.com").strip().lower()

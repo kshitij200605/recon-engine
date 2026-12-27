@@ -177,6 +177,9 @@ def _run_scan(mode_override: str | None = None):
                         description=str(payload.get("description") or ""),
                         category=str(payload.get("category") or "reconnaissance"),
                         status=str(payload.get("status") or "open"),
+                        cve_id=payload.get("cve_id"),
+                        cvss=payload.get("cvss"),
+                        verification_status=payload.get("verification_status"),
                         asset_name=str(asset.get("name") or scan.target),
                         asset_type=str(asset.get("type") or "domain"),
                         discovered_at=created_at,
@@ -362,11 +365,6 @@ def delete_scan_legacy(scan_id: int):
     Finding.query.filter(Finding.scan_id == scan_id).delete(synchronize_session=False)
     db.session.delete(scan)
     db.session.commit()
-    try:
-        from routes.api_routes import _renumber_scans
-        _renumber_scans()
-    except Exception:
-        pass
     try:
         log_action(action="scan:delete", resource=f"scan:{scan_id}", user_id=user.id, details={"target": target_name})
     except Exception:

@@ -132,7 +132,18 @@ class Finding(db.Model):
     __tablename__ = "findings"
 
     id = db.Column(db.String(24), primary_key=True)
-    scan_id = db.Column(db.Integer, db.ForeignKey("scans.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Recon findings belong to a scan. Pentest findings belong to a job and have no scan_id,
+    # so recon rescans and dashboard counts never touch them.
+    scan_id = db.Column(db.Integer, db.ForeignKey("scans.id", ondelete="CASCADE"), nullable=True, index=True)
+    job_id = db.Column(db.Integer, db.ForeignKey("pentest_jobs.id", ondelete="CASCADE"), nullable=True, index=True)
+
+    tool = db.Column(db.String(32), nullable=True)
+    cve_id = db.Column(db.String(32), nullable=True, index=True)
+    cvss = db.Column(db.Numeric(3, 1), nullable=True)
+    evidence = db.Column(db.Text, nullable=True)
+    remediation = db.Column(db.Text, nullable=True)
+    verification_status = db.Column(db.String(16), nullable=True, index=True)
+    dedup_key = db.Column(db.String(64), nullable=True, index=True)
 
     severity = db.Column(db.String(16), nullable=False, index=True)
     title = db.Column(db.String(255), nullable=False)
@@ -157,17 +168,61 @@ class Finding(db.Model):
             "title": self.title,
             "description": self.description or "",
             "category": self.category or "reconnaissance",
-            "cvss": None,
-            "cve": None,
+            "cvss": float(self.cvss) if self.cvss is not None else None,
+            "cve": self.cve_id,
+            "tool": self.tool,
+            "verificationStatus": self.verification_status,
             "asset": {"id": None, "name": asset_name, "type": asset_type},
             "scan": {"id": str(self.scan_id), "timestamp": to_iso_utc(self.discovered_at)},
             "status": self.status or "open",
             "discoveredAt": to_iso_utc(self.discovered_at),
             "updatedAt": to_iso_utc(self.updated_at) or to_iso_utc(self.discovered_at),
             "assignedTo": None,
-            "proof": {},
-            "remediation": {},
+            "proof": {"evidence": self.evidence} if self.evidence else {},
+            "remediation": {"description": self.remediation} if self.remediation else {},
         }
+
+
+VERIFICATION_STATUSES = ("potential", "confirmed", "false_positive")
+
+
+class DomainVerification(db.Model):
+    """Proof that a user controls a domain. Required before any active pentest."""
+
+    __tablename__ = "domain_verifications"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    domain = db.Column(db.String(255), nullable=False, index=True)
+    token = db.Column(db.String(128), nullable=False)
+    method = db.Column(db.String(8), nullable=True)
+    proof = db.Column(db.Text, nullable=True)
+    verified_at = db.Column(db.DateTime, nullable=True)
+    expires_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=True, server_default=db.func.current_timestamp())
+
+
+class PentestJob(db.Model):
+    __tablename__ = "pentest_jobs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    mode = db.Column(db.String(16), nullable=False)
+    source_scan_id = db.Column(db.Integer, db.ForeignKey("scans.id", ondelete="SET NULL"), nullable=True, index=True)
+    target = db.Column(db.String(255), nullable=False, index=True)
+    status = db.Column(db.String(16), nullable=False, default="queued", server_default="queued", index=True)
+    progress = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    cancel_requested = db.Column(db.Boolean, nullable=False, default=False, server_default=db.text("0"))
+    started_by = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    scope = db.Column(JSON, nullable=True)
+    authorization_ref = db.Column(db.String(255), nullable=True)
+    domain_verification_id = db.Column(
+        db.Integer, db.ForeignKey("domain_verifications.id", ondelete="SET NULL"), nullable=True
+    )
+    timeout_seconds = db.Column(db.Integer, nullable=False, default=3600, server_default="3600")
+    error = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=True, server_default=db.func.current_timestamp())
+    started_at = db.Column(db.DateTime, nullable=True)
+    finished_at = db.Column(db.DateTime, nullable=True)
 
 
 class AuditLog(db.Model):
