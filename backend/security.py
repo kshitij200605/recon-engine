@@ -42,9 +42,8 @@ class InMemoryRateLimiter:
 
 
 def get_client_ip() -> str:
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    # Forwarded headers are resolved by ProxyFix for trusted proxies only.
+    # Never parse X-Forwarded-For here: clients control it.
     return request.remote_addr or "unknown"
 
 

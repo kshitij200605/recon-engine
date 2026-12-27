@@ -247,7 +247,9 @@ def create_app(config_override: dict | None = None) -> Flask:
                 "You must configure a strong, unique JWT_SECRET environment variable in production."
             )
 
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1)
+    proxies = int(app.config.get("TRUSTED_PROXY_COUNT") or 0)
+    if proxies > 0:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxies, x_proto=proxies, x_host=proxies, x_port=proxies)
 
     _configure_logging(app)
 

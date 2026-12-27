@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from extensions import db
 from models import AuditLog
+from security import get_client_ip
 
 
 def log_action(
@@ -18,7 +19,7 @@ def log_action(
     commit: bool = True,
 ) -> None:
     if has_request_context():
-        ip_address = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown")
+        ip_address = get_client_ip()
     else:
         ip_address = "system"
 

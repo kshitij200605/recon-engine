@@ -104,6 +104,8 @@ class Config:
 
     BCRYPT_LOG_ROUNDS = _to_int(os.getenv("BCRYPT_LOG_ROUNDS"), default=12)
     MAX_CONTENT_LENGTH = _to_int(os.getenv("MAX_CONTENT_LENGTH"), default=1048576)
+    # Number of reverse proxies in front of the app. 0 ignores X-Forwarded-* headers.
+    TRUSTED_PROXY_COUNT = int(os.getenv("TRUSTED_PROXY_COUNT") or 0)
     ALLOW_PRIVATE_TARGETS = _to_bool(os.getenv("ALLOW_PRIVATE_TARGETS"), default=False)
 
     LOGIN_RATE_LIMIT = _to_int(os.getenv("LOGIN_RATE_LIMIT"), default=10)

@@ -342,6 +342,16 @@ def _user_role(user: User) -> str:
     return "basic"
 
 
+def _can_control_scan(user: User, scan: Scan) -> bool:
+    return scan.user_id == user.id or user.has_role("admin")
+
+
+def _can_run_mode(user: User, mode: str) -> bool:
+    if mode == "passive":
+        return True
+    return user.has_permission(f"scan:{mode}") or user.has_role("privileged") or user.has_role("admin")
+
+
 def _api_user_payload(user: User) -> dict[str, Any]:
     return {
         "id": str(user.id),
@@ -1285,6 +1295,7 @@ def scans_cancel(scan_id: str):
     auth = _require_api_auth()
     if not isinstance(auth, tuple):
         return auth
+    user, _payload = auth
 
     try:
         scan_int = int(scan_id)
@@ -1294,6 +1305,9 @@ def scans_cancel(scan_id: str):
     scan = db.session.get(Scan, scan_int)
     if scan is None:
         return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Scan not found")
+
+    if not _can_control_scan(user, scan):
+        return api_error(status=403, code="FORBIDDEN", message="You can only control your own scans")
 
     status = _scan_status_normalize(scan.status)
     if status in {"completed", "failed", "cancelled"}:
@@ -1320,6 +1334,12 @@ def scans_retry(scan_id: str):
     if scan is None:
         return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Scan not found")
 
+    if not _can_control_scan(user, scan):
+        return api_error(status=403, code="FORBIDDEN", message="You can only control your own scans")
+
+    if not _can_run_mode(user, scan.scan_mode):
+        return api_error(status=403, code="FORBIDDEN", message=f"{scan.scan_mode.capitalize()} scans are locked for your account role.")
+
     new_scan = _create_scan_row(user=user, target=scan.target, mode=scan.scan_mode, status="queued")
     _run_scan_in_background(scan_id=new_scan.id, app=current_app._get_current_object())
     return jsonify({"newScanId": str(new_scan.id), "status": "queued", "message": "Scan retried successfully"})
@@ -1342,10 +1362,11 @@ def scans_run_now(scan_id: str):
     if scan is None:
         return api_error(status=404, code="RESOURCE_NOT_FOUND", message="Scan not found")
 
-    if scan.scan_mode == "active" and not (user.has_permission("scan:active") or user.has_role("privileged") or user.has_role("admin")):
-        return api_error(status=403, code="FORBIDDEN", message="Active scans are locked for Basic users.")
-    if scan.scan_mode == "full" and not (user.has_permission("scan:full") or user.has_role("privileged") or user.has_role("admin")):
-        return api_error(status=403, code="FORBIDDEN", message="Full scans are locked for Basic users.")
+    if not _can_control_scan(user, scan):
+        return api_error(status=403, code="FORBIDDEN", message="You can only control your own scans")
+
+    if not _can_run_mode(user, scan.scan_mode):
+        return api_error(status=403, code="FORBIDDEN", message=f"{scan.scan_mode.capitalize()} scans are locked for your account role.")
 
     with _active_scan_lock:
         already_active = scan_int in _active_scan_ids
@@ -1868,6 +1889,9 @@ def assets_trigger_scan(asset_id: str):
     scan_type = (payload.get("scanType") or "quick_scan").strip()
     scan_type_map = {"full_scan": "full", "quick_scan": "passive"}
     mode = scan_type_map.get(scan_type, "passive")
+
+    if not _can_run_mode(user, mode):
+        return api_error(status=403, code="FORBIDDEN", message="Full scans are locked for your account role.")
 
     scan = _create_scan_row(user=user, target=target, mode=mode, status="queued")
     _run_scan_in_background(scan_id=scan.id, app=current_app._get_current_object())
