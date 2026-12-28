@@ -48,7 +48,7 @@ project_recon/
 ## Security Model
 
 - No public registration route.
-- Session-based auth (Flask session, no JWT).
+- Session-based auth for the legacy pages; JWT for the `/api` endpoints used by the React app.
 - bcrypt password hashing.
 - CSRF protection for state-changing requests.
 - RBAC with DB tables `roles`, `permissions`, `role_permissions`, `user_roles`.
@@ -140,6 +140,94 @@ Frontend dev server: `http://localhost:5173`
   - `scans.result_json`
 - Scan records are created as `running` then updated to `completed`/`failed` with full JSON result.
 
+## Pentest Layer
+
+Authorized active testing with Nuclei, OWASP ZAP and Wapiti. It sends real attack traffic:
+use it only on systems you own or have written permission to test.
+
+### Setup (Docker Compose)
+
+Add these to `.env` next to `docker-compose.yml` (see `.env.docker.example`), along with
+`SECRET_KEY`, `JWT_SECRET` and `ADMIN_PASSWORD`:
+
+| Variable | Purpose |
+|---|---|
+| `REDIS_PASSWORD` | Job queue password. Letters and digits only. |
+| `ZAP_API_KEY` | Random string you make up; the worker uses it to control ZAP. |
+| `WAPITI_API_TOKEN` | Random string you make up; the worker uses it to control Wapiti. |
+| `PENTEST_JOB_TIMEOUT_SECONDS` | Optional, default 3600. |
+| `PENTEST_RATE_LIMIT` | Optional requests per second, default 20. |
+
+```bash
+docker compose up -d --build
+docker compose ps          # backend, worker, redis, zap and wapiti should be Up
+```
+
+The worker needs Linux, so on Windows run it through Docker.
+
+### Using it
+
+1. **Pentest > Domains:** add a domain, publish the proof, click **Check now**. The proof is either
+   - a `TXT` record `_recon-verify.<domain>` with `recon-verify=<token>` (also covers subdomains), or
+   - `https://<domain>/.well-known/recon-verify.txt` containing that line (that host only, no redirect).
+
+   A proof lasts 90 days and is checked again when a job starts.
+2. **New pentest:** choose *From a scan report* (a completed recon scan of a verified domain) or
+   *Full pentest* (admin only; assumes HTTPS). Give an authorization reference and confirm.
+3. **Results:** follow progress, cancel, mark findings confirmed or false positive, export CSV or JSON.
+
+If a tool is shown as failed, partial or skipped, the results are incomplete. An empty list is
+never proof that a target is secure.
+
+### Permissions
+
+| Permission | Roles | Allows |
+|---|---|---|
+| `pentest:from_report` | privileged, authorized, admin | Domains, scan-based pentests, own results |
+| `pentest:full` | admin | Full pentests |
+
+Admins can see every user's pentest jobs.
+
+### API (`/api/pentest`, JWT)
+
+| Method and path | Purpose |
+|---|---|
+| `GET`, `POST /verifications` | List or add domains |
+| `POST /verifications/<id>/check` | Check the proof (`method`: `dns` or `file`) |
+| `GET /sources` | Completed scans that can be tested from |
+| `GET`, `POST /jobs` | List or start pentests |
+| `GET /jobs/<id>`, `GET /jobs/<id>/findings` | Progress and results |
+| `POST /jobs/<id>/cancel` | Stop a job |
+| `GET /jobs/<id>/report?format=csv\|json` | Export |
+| `PATCH /findings/<id>` | Set `verificationStatus` |
+
+### Safety limits
+
+- Private and reserved addresses are refused.
+- One queued or running job per user; starting jobs and checking domains are rate-limited.
+- Tools get argument lists (never a shell), no app secrets, a timeout and an output cap.
+- Nuclei runs without the external callback server or update check, and skips
+  denial-of-service, fuzzing, intrusive and brute-force templates.
+- ZAP and Wapiti run on a separate Docker network with no route to MySQL, Redis or the backend.
+  That network still has outbound access, so firewall the host if it can reach sensitive services.
+
+### Troubleshooting
+
+- `required variable ... is missing`: add it to `.env`.
+- `docker-entrypoint.sh: no such file or directory`: the script has Windows line endings. Convert
+  it to LF (`.gitattributes` keeps fresh checkouts correct).
+- A service keeps restarting: `docker compose logs --tail=40 <service>`.
+
+### Tests
+
+```bash
+cd backend
+pip install -r requirements.txt pytest
+python -m pytest -q
+```
+
+The tests use stand-ins for Nuclei and ZAP, so they do not prove those tools work against a live target.
+
 ## Production (Gunicorn + Docker + Nginx)
 
 ### Gunicorn (Linux)
@@ -183,6 +271,5 @@ docker compose up -d --build
 2. Store secrets in a secret manager (not plain `.env` on prod).
 3. Add account lockout and IP reputation checks for login.
 4. Add centralized audit log pipeline (SIEM).
-5. Add background job queue for long scans (Celery/RQ).
-6. Add DB migrations (Alembic) and CI policy checks.
-7. Add automated tests for auth/RBAC/scan flows.
+5. Add CI policy checks.
+6. Add automated tests for auth/RBAC/scan flows.
